@@ -1,0 +1,43 @@
+# Gradle e compilação
+.gradle/
+**/build/
+local.properties
+
+# IDE e sistema
+.idea/
+*.iml
+.DS_Store
+
+# Credenciais e segredos
+.env
+.env.*
+secrets.properties
+*.jks
+*.keystore
+*.pem
+*.p12
+*.pfx
+*.key
+*.mobileprovision
+.ssh/
+.config/
+
+# Dados privados e cópias locais
+*.sqlite
+*.db
+*.realm
+*.bak
+*.backup
+
+# Artefactos e registos
+*.apk
+*.aab
+*.dex
+*.class
+*.log
+downloads/
+build-logs/
+
+# Python temporário
+__pycache__/
+*.py[cod]
