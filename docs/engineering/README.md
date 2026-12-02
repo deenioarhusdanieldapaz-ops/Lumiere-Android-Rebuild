@@ -33,3 +33,11 @@ Uma proposta nunca se transforma automaticamente num requisito.
 
 Documentação não é prova de implementação.
 Só o código e a validação demonstram o estado real.
+
+## Registos de engenharia
+
+- [ADR-001 — Arquitetura Fundamental](ADR-001-arquitetura-fundamental.md)
+- [Passagem de Continuidade — 2026-12-02](SESSION_HANDOFF_2026-12-02.md)
+- [Modelo de ADR](templates/ADR_TEMPLATE.md)
+- [Modelo de documentação de módulo](templates/MODULE_TEMPLATE.md)
+- [Modelo de passagem de continuidade](templates/SESSION_HANDOFF_TEMPLATE.md)

@@ -16,6 +16,8 @@ REQUIRED_FILES = [
     "templates/ADR_TEMPLATE.md",
     "templates/MODULE_TEMPLATE.md",
     "templates/SESSION_HANDOFF_TEMPLATE.md",
+    "ADR-001-arquitetura-fundamental.md",
+    "SESSION_HANDOFF_2026-12-02.md",
 ]
 
 VERSION_ROWS = {
@@ -34,6 +36,17 @@ def fail(message):
     print(f"ERRO: {message}")
     sys.exit(1)
 
+def read(path):
+    if not path.is_file():
+        fail(f"Ficheiro não encontrado: {path.relative_to(ROOT)}")
+    return path.read_text(encoding="utf-8")
+
+def extract(pattern, content, description):
+    match = re.search(pattern, content, re.MULTILINE)
+    if not match:
+        fail(f"Não foi possível verificar: {description}")
+    return match.group(1)
+
 def main():
     print("Verificando documentação de engenharia...")
 
@@ -41,20 +54,16 @@ def main():
         path = DOCS / relative
 
         if not path.is_file():
-            fail(f"Ficheiro obrigatório ausente: {relative}")
+            fail(f"Documento obrigatório ausente: {relative}")
 
         if not path.read_text(encoding="utf-8").strip():
-            fail(f"Ficheiro vazio: {relative}")
+            fail(f"Documento vazio: {relative}")
 
-        print(f"[OK] {relative}")
+        print(f"[OK] Documento: {relative}")
 
-    catalog_path = DOCS / "DEPENDENCY_CATALOG.md"
-    catalog = catalog_path.read_text(encoding="utf-8")
+    catalog = read(DOCS / "DEPENDENCY_CATALOG.md")
 
     versions_path = ROOT / "gradle" / "libs.versions.toml"
-
-    if not versions_path.is_file():
-        fail("gradle/libs.versions.toml não encontrado")
 
     with versions_path.open("rb") as file:
         gradle_catalog = tomllib.load(file)
@@ -65,7 +74,7 @@ def main():
         actual = versions.get(version_key)
 
         if actual is None:
-            fail(f"Versão '{version_key}' ausente no catálogo Gradle")
+            fail(f"Versão ausente no Gradle: {version_key}")
 
         pattern = (
             r"\|\s*" + re.escape(display_name)
@@ -73,25 +82,42 @@ def main():
         )
 
         if not re.search(pattern, catalog):
-            fail(
-                f"Versão documental incorreta ou ausente: "
-                f"{display_name} = {actual}"
-            )
+            fail(f"Versão documental incorreta: {display_name} = {actual}")
 
         print(f"[OK] {display_name}: {actual}")
 
-    wrapper_path = ROOT / "gradle" / "wrapper" / "gradle-wrapper.properties"
+    kotlin_version = versions.get("kotlin")
 
-    if not wrapper_path.is_file():
-        fail("Gradle Wrapper properties não encontrado")
+    compiler_pattern = (
+        r"\|\s*Compose Compiler Plugin\s*\|\s*"
+        + re.escape(str(kotlin_version)) + r"\s*\|"
+    )
 
-    wrapper = wrapper_path.read_text(encoding="utf-8")
-    match = re.search(r"gradle-([0-9.]+)-(?:bin|all)\.zip", wrapper)
+    if not re.search(compiler_pattern, catalog):
+        fail("Compose Compiler Plugin não corresponde à versão Kotlin")
 
-    if not match:
-        fail("Não foi possível identificar a versão do Gradle Wrapper")
+    print(f"[OK] Compose Compiler Plugin: {kotlin_version}")
 
-    wrapper_version = match.group(1)
+    workflow = read(ROOT / ".github/workflows/android-ci.yml")
+
+    jdk_version = extract(
+        r"java-version:\s*['\"]?([^'\"\s]+)",
+        workflow,
+        "versão JDK no workflow",
+    )
+
+    if not re.search(r"\|\s*JDK\s*\|\s*" + re.escape(jdk_version) + r"\s*\|", catalog):
+        fail(f"JDK documental não corresponde: {jdk_version}")
+
+    print(f"[OK] JDK: {jdk_version}")
+
+    wrapper = read(ROOT / "gradle/wrapper/gradle-wrapper.properties")
+
+    wrapper_version = extract(
+        r"gradle-([0-9.]+)-(?:bin|all)\.zip",
+        wrapper,
+        "versão Gradle Wrapper",
+    )
 
     if not re.search(
         r"\|\s*Gradle Wrapper\s*\|\s*"
@@ -101,7 +127,61 @@ def main():
         fail(f"Gradle Wrapper documental não corresponde: {wrapper_version}")
 
     print(f"[OK] Gradle Wrapper: {wrapper_version}")
-    print("SUCESSO: documentação obrigatória e versões verificadas.")
+
+    app_gradle = ROOT / "app" / "build.gradle.kts"
+    app_config = read(app_gradle)
+
+    config_checks = {
+        "Application ID": (
+            r'applicationId\s*=\s*"([^"]+)"',
+            r"\|\s*Application ID\s*\|\s*([^|]+)\|",
+        ),
+        "minSdk": (
+            r"minSdk\s*=\s*(\d+)",
+            r"\|\s*minSdk\s*\|\s*(\d+)\s*\|",
+        ),
+        "compileSdk": (
+            r"compileSdk\s*=\s*(\d+)",
+            r"\|\s*compileSdk\s*\|\s*(\d+)\s*\|",
+        ),
+        "targetSdk": (
+            r"targetSdk\s*=\s*(\d+)",
+            r"\|\s*targetSdk\s*\|\s*(\d+)\s*\|",
+        ),
+    }
+
+    for name, (source_pattern, catalog_pattern) in config_checks.items():
+        actual = extract(source_pattern, app_config, name + " no Gradle")
+        documented = extract(catalog_pattern, catalog, name + " no catálogo")
+
+        if actual.strip() != documented.strip():
+            fail(
+                f"{name} divergente: Gradle={actual}, "
+                f"catálogo={documented}"
+            )
+
+        print(f"[OK] {name}: {actual}")
+
+    rows = [
+        line for line in catalog.splitlines()
+        if line.startswith("|") and "Aprovada" in line
+    ]
+
+    for row in rows:
+        cells = [cell.strip() for cell in row.strip("|").split("|")]
+
+        if len(cells) < 5:
+            fail(f"Linha incompleta no catálogo: {row}")
+
+        if not cells[3] or not cells[4]:
+            fail(f"Finalidade ou data de revisão ausente: {cells[0]}")
+
+    if not rows:
+        fail("Nenhuma tecnologia aprovada foi encontrada no catálogo")
+
+    print(f"[OK] Finalidade e revisão: {len(rows)} tecnologias")
+
+    print("SUCESSO: documentação, versões e configuração verificadas.")
 
 if __name__ == "__main__":
     main()
