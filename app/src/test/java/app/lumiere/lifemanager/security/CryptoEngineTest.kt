@@ -1,0 +1,100 @@
+package app.lumiere.lifemanager.security
+
+import javax.crypto.AEADBadTagException
+import javax.crypto.spec.SecretKeySpec
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class CryptoEngineTest {
+
+    private fun newKey(seed: Byte = 1): SecretKeySpec {
+        return SecretKeySpec(ByteArray(32) { (it + seed).toByte() }, "AES")
+    }
+
+    @Test
+    fun encryptAndDecryptReturnsOriginalData() {
+        val original = "Dados privados Lumière".toByteArray()
+        val key = newKey()
+
+        val encrypted = CryptoEngine.encrypt(original, key, "test-key-1")
+        val decrypted = CryptoEngine.decrypt(encrypted, key, "test-key-1")
+
+        assertArrayEquals(original, decrypted)
+    }
+
+    @Test
+    fun eachEncryptionUsesANewNonce() {
+        val key = newKey()
+        val data = "same data".toByteArray()
+
+        val first = CryptoEngine.encrypt(data, key, "test-key-1")
+        val second = CryptoEngine.encrypt(data, key, "test-key-1")
+
+        assertNotEquals(
+            first.nonce.toList(),
+            second.nonce.toList()
+        )
+    }
+
+    @Test
+    fun modifiedCiphertextIsRejected() {
+        val key = newKey()
+        val encrypted = CryptoEngine.encrypt(
+            "confidential".toByteArray(),
+            key,
+            "test-key-1"
+        )
+        val altered = encrypted.ciphertext.copyOf()
+        altered[0] = (altered[0].toInt() xor 1).toByte()
+
+        val tampered = encrypted.copy(ciphertext = altered)
+
+        assertThrows(AEADBadTagException::class.java) {
+            CryptoEngine.decrypt(tampered, key, "test-key-1")
+        }
+    }
+
+    @Test
+    fun wrongKeyIsRejected() {
+        val encrypted = CryptoEngine.encrypt(
+            "private".toByteArray(),
+            newKey(1),
+            "test-key-1"
+        )
+
+        assertThrows(AEADBadTagException::class.java) {
+            CryptoEngine.decrypt(encrypted, newKey(2), "test-key-1")
+        }
+    }
+
+    @Test
+    fun wrongKeyIdentifierIsRejected() {
+        val key = newKey()
+        val encrypted = CryptoEngine.encrypt(
+            "private".toByteArray(),
+            key,
+            "test-key-1"
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            CryptoEngine.decrypt(encrypted, key, "test-key-2")
+        }
+    }
+
+    @Test
+    fun emptyDataCanBeEncryptedAndDecrypted() {
+        val key = newKey()
+        val encrypted = CryptoEngine.encrypt(
+            byteArrayOf(),
+            key,
+            "test-key-1"
+        )
+
+        assertArrayEquals(
+            byteArrayOf(),
+            CryptoEngine.decrypt(encrypted, key, "test-key-1")
+        )
+    }
+}

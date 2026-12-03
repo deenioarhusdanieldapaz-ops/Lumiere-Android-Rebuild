@@ -225,7 +225,8 @@ echo "LUMIÈRE — ATUALIZAÇÃO CONTROLADA"
 if ! git rev-parse --verify HEAD >/dev/null 2>&1; then
     publish_commit || fail "Não existem ficheiros para o primeiro commit."
 else
-    if ! git diff --quiet || ! git diff --cached --quiet; then
+    # Deteta alterações rastreadas e ficheiros novos (untracked).
+    if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
         publish_commit || true
     fi
 fi
