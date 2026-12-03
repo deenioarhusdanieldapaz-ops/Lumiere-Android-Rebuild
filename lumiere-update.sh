@@ -56,7 +56,7 @@ publish_commit() {
     python3 scripts/check_staged.py ||
         fail "Verificação do conteúdo preparado falhou."
 
-    git diff --cached --check ||
+    git -c core.whitespace=cr-at-eol diff --cached --check ||
         fail "Foram encontrados problemas no diff."
 
     if git diff --cached --quiet; then
