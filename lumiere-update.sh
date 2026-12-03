@@ -208,16 +208,41 @@ PY
 download_apk() {
     local id="$1"
     local dest="$HOME/storage/downloads/Lumiere"
+    local staging
+    local -a apks
 
     mkdir -p "$dest"
+    staging="$(mktemp -d "$dest/.apk-download.XXXXXX")"
 
-    gh run download "$id" \
+    if ! gh run download "$id" \
         --repo "$REPO" \
         --name lumiere-debug-apk \
-        --dir "$dest" ||
-        fail "Não foi possível descarregar o APK."
+        --dir "$staging"; then
+        rm -rf "$staging"
+        fail "Não foi possível descarregar o APK. O APK anterior foi preservado."
+    fi
 
-    find "$dest" -maxdepth 3 -type f -print
+    mapfile -d '' apks < <(
+        find "$staging" -type f -name "*.apk" -size +0c -print0
+    )
+
+    if [ "${#apks[@]}" -ne 1 ]; then
+        rm -rf "$staging"
+        fail "O artefacto não contém exatamente um APK válido. O APK anterior foi preservado."
+    fi
+
+    if ! mv -f -- "${apks[0]}" "$dest/app-debug.apk"; then
+        rm -rf "$staging"
+        fail "Não foi possível substituir o APK anterior."
+    fi
+
+    rm -rf "$staging"
+
+    [ -s "$dest/app-debug.apk" ] ||
+        fail "O APK final não passou na verificação de tamanho."
+
+    echo "APK atualizado com sucesso:"
+    ls -lh "$dest/app-debug.apk"
 }
 
 echo "LUMIÈRE — ATUALIZAÇÃO CONTROLADA"
