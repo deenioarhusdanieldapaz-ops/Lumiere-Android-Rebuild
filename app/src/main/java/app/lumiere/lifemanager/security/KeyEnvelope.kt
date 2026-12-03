@@ -40,8 +40,6 @@ object KeyEnvelope {
         try {
             val keyId = UUID.randomUUID().toString()
             val cipher = Cipher.getInstance(TRANSFORMATION)
-            // O Android Keystore gera o nonce quando a chave exige
-            // cifragem aleatória. Nunca fornecemos o IV manualmente.
             cipher.init(Cipher.ENCRYPT_MODE, masterKey)
 
             val nonce = cipher.iv.copyOf()
@@ -51,11 +49,10 @@ object KeyEnvelope {
 
             cipher.updateAAD(keyAad(keyId))
             val encryptedKey = cipher.doFinal(rawDataKey)
-            val dataKey = SecretKeySpec(rawDataKey, "AES")
 
             return GeneratedDataKey(
                 keyId = keyId,
-                key = dataKey,
+                key = SecretKeySpec(rawDataKey, "AES"),
                 envelope = WrappedKeyEnvelope(
                     formatVersion = FORMAT_VERSION,
                     keyId = keyId,
@@ -70,18 +67,14 @@ object KeyEnvelope {
 
     /**
      * Reprotege a mesma chave de dados com uma nova chave mestra.
-     * O identificador da chave de dados permanece inalterado.
+     * Evita criar uma SecretKeySpec intermédia durante a rotação.
      */
     fun rewrap(
         envelope: WrappedKeyEnvelope,
         oldMasterKey: SecretKey,
         newMasterKey: SecretKey
     ): WrappedKeyEnvelope {
-        val dataKey = unwrap(envelope, oldMasterKey)
-        val rawDataKey = dataKey.encoded
-            ?: throw IllegalStateException(
-                "A chave de dados não pode ser exportada para rotação."
-            )
+        val rawDataKey = unwrapRaw(envelope, oldMasterKey)
 
         try {
             val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -107,6 +100,19 @@ object KeyEnvelope {
         envelope: WrappedKeyEnvelope,
         masterKey: SecretKey
     ): SecretKey {
+        val rawDataKey = unwrapRaw(envelope, masterKey)
+
+        try {
+            return SecretKeySpec(rawDataKey, "AES")
+        } finally {
+            rawDataKey.fill(0)
+        }
+    }
+
+    private fun unwrapRaw(
+        envelope: WrappedKeyEnvelope,
+        masterKey: SecretKey
+    ): ByteArray {
         require(envelope.formatVersion == FORMAT_VERSION) {
             "Versão de envelope não suportada."
         }
@@ -130,14 +136,14 @@ object KeyEnvelope {
 
         val rawDataKey = cipher.doFinal(envelope.encryptedKey)
 
-        try {
-            require(rawDataKey.size == KEY_SIZE_BYTES) {
-                "Tamanho da chave de dados inválido."
-            }
-            return SecretKeySpec(rawDataKey, "AES")
-        } finally {
+        if (rawDataKey.size != KEY_SIZE_BYTES) {
             rawDataKey.fill(0)
+            throw IllegalArgumentException(
+                "Tamanho da chave de dados inválido."
+            )
         }
+
+        return rawDataKey
     }
 
     private fun keyAad(keyId: String): ByteArray {
