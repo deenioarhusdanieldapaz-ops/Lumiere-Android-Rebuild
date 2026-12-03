@@ -3,23 +3,31 @@ package app.lumiere.lifemanager.security
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
+class MasterKeyUnavailableException(
+    alias: String,
+    cause: Throwable
+) : IllegalStateException(
+    "A chave mestra não está disponível: $alias",
+    cause
+)
+
 /**
- * Gere a chave mestra dentro do Android Keystore.
- * A chave privada nunca é exportada pela aplicação.
+ * Gere versões da chave mestra no Android Keystore.
+ * As chaves não são exportadas pela aplicação.
  */
 class KeyManagement(
-    private val alias: String = "lumiere.master.wrap.v1"
+    private val aliasPrefix: String = "lumiere.master.wrap"
 ) {
-    fun getOrCreateMasterKey(): SecretKey {
-        val store = loadKeyStore()
+    fun getOrCreateMasterKey(version: Int = 1): SecretKey {
+        require(version >= 1) { "Versão de chave inválida." }
 
-        if (store.containsAlias(alias)) {
-            return store.getKey(alias, null) as SecretKey
-        }
+        getExistingMasterKey(version)?.let { return it }
 
+        val alias = aliasFor(version)
         val generator = KeyGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_AES,
             ANDROID_KEYSTORE
@@ -43,10 +51,42 @@ class KeyManagement(
         return generator.generateKey()
     }
 
-    fun getExistingMasterKey(): SecretKey? {
+    fun getExistingMasterKey(version: Int = 1): SecretKey? {
+        require(version >= 1) { "Versão de chave inválida." }
+
+        val alias = aliasFor(version)
         val store = loadKeyStore()
+
         if (!store.containsAlias(alias)) return null
-        return store.getKey(alias, null) as SecretKey
+
+        return try {
+            store.getKey(alias, null) as? SecretKey
+                ?: throw MasterKeyUnavailableException(
+                    alias,
+                    IllegalStateException("Tipo de chave inesperado.")
+                )
+        } catch (error: UnrecoverableKeyException) {
+            throw MasterKeyUnavailableException(alias, error)
+        }
+    }
+
+    /**
+     * Só deve ser usado depois de confirmar que nenhum envelope
+     * ou dado ainda depende desta versão.
+     */
+    fun deleteMasterKey(version: Int) {
+        require(version >= 1) { "Versão de chave inválida." }
+
+        val store = loadKeyStore()
+        val alias = aliasFor(version)
+
+        if (store.containsAlias(alias)) {
+            store.deleteEntry(alias)
+        }
+    }
+
+    private fun aliasFor(version: Int): String {
+        return "$aliasPrefix.v$version"
     }
 
     private fun loadKeyStore(): KeyStore {

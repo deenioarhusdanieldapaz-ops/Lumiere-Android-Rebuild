@@ -59,6 +59,37 @@ class KeyEnvelopeTest {
     }
 
     @Test
+    fun rewrapPreservesDataKeyAndIdentifier() {
+        val oldMaster = masterKey(7)
+        val newMaster = masterKey(9)
+        val generated = KeyEnvelope.create(oldMaster)
+
+        val rotated = KeyEnvelope.rewrap(
+            generated.envelope,
+            oldMaster,
+            newMaster
+        )
+
+        val recovered = KeyEnvelope.unwrap(rotated, newMaster)
+
+        assertArrayEquals(generated.key.encoded, recovered.encoded)
+        assertEquals(generated.keyId, rotated.keyId)
+    }
+
+    @Test
+    fun rewrapRejectsIncorrectOldMasterKey() {
+        val generated = KeyEnvelope.create(masterKey(7))
+
+        assertThrows(AEADBadTagException::class.java) {
+            KeyEnvelope.rewrap(
+                generated.envelope,
+                masterKey(8),
+                masterKey(9)
+            )
+        }
+    }
+
+    @Test
     fun eachGeneratedDataKeyHasDifferentIdentifier() {
         val master = masterKey(7)
 

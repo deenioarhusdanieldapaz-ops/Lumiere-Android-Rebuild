@@ -68,6 +68,41 @@ object KeyEnvelope {
         }
     }
 
+    /**
+     * Reprotege a mesma chave de dados com uma nova chave mestra.
+     * O identificador da chave de dados permanece inalterado.
+     */
+    fun rewrap(
+        envelope: WrappedKeyEnvelope,
+        oldMasterKey: SecretKey,
+        newMasterKey: SecretKey
+    ): WrappedKeyEnvelope {
+        val dataKey = unwrap(envelope, oldMasterKey)
+        val rawDataKey = dataKey.encoded
+            ?: throw IllegalStateException(
+                "A chave de dados não pode ser exportada para rotação."
+            )
+
+        try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, newMasterKey)
+
+            val nonce = cipher.iv.copyOf()
+            require(nonce.size == NONCE_SIZE_BYTES) {
+                "O Keystore devolveu um nonce com tamanho inesperado."
+            }
+
+            cipher.updateAAD(keyAad(envelope.keyId))
+
+            return envelope.copy(
+                nonce = nonce,
+                encryptedKey = cipher.doFinal(rawDataKey)
+            )
+        } finally {
+            rawDataKey.fill(0)
+        }
+    }
+
     fun unwrap(
         envelope: WrappedKeyEnvelope,
         masterKey: SecretKey
