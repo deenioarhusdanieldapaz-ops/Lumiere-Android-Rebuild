@@ -16,18 +16,27 @@ class MasterKeyUnavailableException(
 )
 
 /**
- * Gere versões da chave mestra no Android Keystore.
- * As chaves não são exportadas pela aplicação.
+ * Gestão versionada das chaves mestras.
+ *
+ * A criação é explícita. Uma chave ausente nunca deve ser
+ * interpretada como autorização para substituir uma chave antiga.
+ *
+ * Não disponibiliza eliminação até existir um registo persistente
+ * e verificável de todas as dependências dos envelopes.
  */
 class KeyManagement(
     private val aliasPrefix: String = "lumiere.master.wrap"
 ) {
-    fun getOrCreateMasterKey(version: Int = 1): SecretKey {
+    fun createMasterKey(version: Int = 1): SecretKey {
         require(version >= 1) { "Versão de chave inválida." }
 
-        getExistingMasterKey(version)?.let { return it }
-
         val alias = aliasFor(version)
+        val store = loadKeyStore()
+
+        check(!store.containsAlias(alias)) {
+            "Esta versão já existe. Não será substituída."
+        }
+
         val generator = KeyGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_AES,
             ANDROID_KEYSTORE
@@ -70,19 +79,9 @@ class KeyManagement(
         }
     }
 
-    /**
-     * Só deve ser usado depois de confirmar que nenhum envelope
-     * ou dado ainda depende desta versão.
-     */
-    fun deleteMasterKey(version: Int) {
+    fun hasMasterKey(version: Int = 1): Boolean {
         require(version >= 1) { "Versão de chave inválida." }
-
-        val store = loadKeyStore()
-        val alias = aliasFor(version)
-
-        if (store.containsAlias(alias)) {
-            store.deleteEntry(alias)
-        }
+        return loadKeyStore().containsAlias(aliasFor(version))
     }
 
     private fun aliasFor(version: Int): String {

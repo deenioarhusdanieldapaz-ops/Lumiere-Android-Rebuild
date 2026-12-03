@@ -46,20 +46,51 @@ class BiometricKeyManagement(
         }
     }
 
-    private fun getOrCreateKey(): SecretKey {
-        val store = loadKeyStore()
-
-        if (store.containsAlias(alias)) {
-            return try {
-                store.getKey(alias, null) as? SecretKey
-                    ?: throw BiometricKeyUnavailableException(
-                        IllegalStateException("Tipo de chave inesperado.")
-                    )
-            } catch (error: UnrecoverableKeyException) {
-                throw BiometricKeyUnavailableException(error)
-            }
+    /**
+     * Substitui a chave biométrica apenas após autorização explícita
+     * de recuperação. A chave atual é usada somente para uma prova
+     * de autenticação e não protege dados pessoais nem envelopes.
+     *
+     * Se a chave ainda funcionar, a operação é recusada.
+     * Se estiver apenas indisponível, não é apagada.
+     */
+    fun replaceInvalidatedKeyAfterRecovery(
+        recoveryConfirmed: Boolean
+    ) {
+        check(recoveryConfirmed) {
+            "A recuperação exige confirmação explícita."
         }
 
+        val store = loadKeyStore()
+        check(store.containsAlias(alias)) {
+            "Não existe chave biométrica anterior para recuperar."
+        }
+
+        val oldKey = try {
+            store.getKey(alias, null) as? SecretKey
+                ?: throw BiometricKeyUnavailableException(
+                    IllegalStateException("Tipo de chave inesperado.")
+                )
+        } catch (error: UnrecoverableKeyException) {
+            throw BiometricKeyUnavailableException(error)
+        }
+
+        try {
+            Cipher.getInstance(TRANSFORMATION).apply {
+                init(Cipher.ENCRYPT_MODE, oldKey)
+            }
+            throw IllegalStateException(
+                "A chave ainda está válida. A substituição foi recusada."
+            )
+        } catch (error: android.security.keystore.KeyPermanentlyInvalidatedException) {
+            // Só apagamos depois de confirmar a invalidação.
+        }
+
+        store.deleteEntry(alias)
+        createNewKey()
+    }
+
+    private fun createNewKey(): SecretKey {
         val generator = KeyGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_AES,
             ANDROID_KEYSTORE
@@ -88,6 +119,23 @@ class BiometricKeyManagement(
 
         generator.init(builder.build())
         return generator.generateKey()
+    }
+
+    private fun getOrCreateKey(): SecretKey {
+        val store = loadKeyStore()
+
+        if (store.containsAlias(alias)) {
+            return try {
+                store.getKey(alias, null) as? SecretKey
+                    ?: throw BiometricKeyUnavailableException(
+                        IllegalStateException("Tipo de chave inesperado.")
+                    )
+            } catch (error: UnrecoverableKeyException) {
+                throw BiometricKeyUnavailableException(error)
+            }
+        }
+
+        return createNewKey()
     }
 
     private fun loadKeyStore(): KeyStore {
