@@ -71,6 +71,9 @@ class BiometricKeyManagement(
                 ?: throw BiometricKeyUnavailableException(
                     IllegalStateException("Tipo de chave inesperado.")
                 )
+        } catch (error: android.security.keystore.KeyPermanentlyInvalidatedException) {
+            store.deleteEntry(alias)
+            return createNewKey().let { Unit }
         } catch (error: UnrecoverableKeyException) {
             throw BiometricKeyUnavailableException(error)
         }
@@ -79,15 +82,17 @@ class BiometricKeyManagement(
             Cipher.getInstance(TRANSFORMATION).apply {
                 init(Cipher.ENCRYPT_MODE, oldKey)
             }
-            throw IllegalStateException(
-                "A chave ainda está válida. A substituição foi recusada."
-            )
         } catch (error: android.security.keystore.KeyPermanentlyInvalidatedException) {
-            // Só apagamos depois de confirmar a invalidação.
+            store.deleteEntry(alias)
+            createNewKey()
+            return
+        } catch (error: UnrecoverableKeyException) {
+            throw BiometricKeyUnavailableException(error)
         }
 
-        store.deleteEntry(alias)
-        createNewKey()
+        throw IllegalStateException(
+            "A chave ainda está válida. A substituição foi recusada."
+        )
     }
 
     private fun createNewKey(): SecretKey {
@@ -130,6 +135,8 @@ class BiometricKeyManagement(
                     ?: throw BiometricKeyUnavailableException(
                         IllegalStateException("Tipo de chave inesperado.")
                     )
+            } catch (error: android.security.keystore.KeyPermanentlyInvalidatedException) {
+                throw BiometricKeyInvalidatedException(error)
             } catch (error: UnrecoverableKeyException) {
                 throw BiometricKeyUnavailableException(error)
             }
