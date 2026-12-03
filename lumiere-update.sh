@@ -207,7 +207,7 @@ PY
 
 download_apk() {
     local id="$1"
-    local dest="$ROOT/downloads/lumiere-run-$id"
+    local dest="$HOME/storage/downloads/Lumiere"
 
     mkdir -p "$dest"
 
