@@ -1,7 +1,6 @@
 package app.lumiere.lifemanager
 
 import android.os.Bundle
-import android.security.keystore.KeyPermanentlyInvalidatedException
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.biometric.AuthenticationRequest.Biometric
@@ -23,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.lumiere.lifemanager.security.BiometricKeyInvalidatedException
 import app.lumiere.lifemanager.security.BiometricKeyManagement
 import app.lumiere.lifemanager.security.BiometricKeyUnavailableException
 import java.security.SecureRandom
@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
                     is AuthenticationResult.Error -> {
                         clearPendingChallenge()
                         biometricStatus.value =
-                            "Autenticação não concluída. Tente novamente."
+                            describeAuthenticationError(result.errorCode)
                     }
 
                     is AuthenticationResult.CustomFallbackSelected -> {
@@ -144,7 +144,7 @@ class MainActivity : ComponentActivity() {
 
             biometricLauncher.launch(request)
 
-        } catch (error: KeyPermanentlyInvalidatedException) {
+        } catch (error: BiometricKeyInvalidatedException) {
             clearPendingChallenge()
             biometricStatus.value =
                 "A chave biométrica foi invalidada. É necessária recuperação segura."
@@ -158,6 +158,36 @@ class MainActivity : ComponentActivity() {
             clearPendingChallenge()
             biometricStatus.value =
                 "Não foi possível preparar a autenticação biométrica."
+        }
+    }
+
+    private fun describeAuthenticationError(code: Int): String {
+        return when (code) {
+            BiometricPrompt.ERROR_USER_CANCELED,
+            BiometricPrompt.ERROR_CANCELED,
+            BiometricPrompt.ERROR_NEGATIVE_BUTTON ->
+                "Autenticação cancelada."
+
+            BiometricPrompt.ERROR_LOCKOUT ->
+                "Muitas tentativas. A biometria está temporariamente bloqueada."
+
+            BiometricPrompt.ERROR_LOCKOUT_PERMANENT ->
+                "A biometria está bloqueada. Desbloqueie o dispositivo e tente novamente."
+
+            BiometricPrompt.ERROR_NO_BIOMETRICS ->
+                "Nenhuma biometria está configurada no dispositivo."
+
+            BiometricPrompt.ERROR_HW_NOT_PRESENT ->
+                "O dispositivo não possui hardware biométrico compatível."
+
+            BiometricPrompt.ERROR_HW_UNAVAILABLE ->
+                "O hardware biométrico está temporariamente indisponível."
+
+            BiometricPrompt.ERROR_TIMEOUT ->
+                "A autenticação expirou. Tente novamente."
+
+            else ->
+                "A autenticação não foi concluída. Código: $code."
         }
     }
 

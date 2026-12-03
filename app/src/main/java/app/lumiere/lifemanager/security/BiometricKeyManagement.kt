@@ -16,6 +16,13 @@ class BiometricKeyUnavailableException(
     cause
 )
 
+class BiometricKeyInvalidatedException(
+    cause: Throwable
+) : IllegalStateException(
+    "A chave biométrica foi invalidada.",
+    cause
+)
+
 /**
  * Chave independente da chave mestra de proteção dos envelopes.
  *
@@ -33,7 +40,7 @@ class BiometricKeyManagement(
                 init(Cipher.ENCRYPT_MODE, key)
             }
         } catch (error: android.security.keystore.KeyPermanentlyInvalidatedException) {
-            throw BiometricKeyUnavailableException(error)
+            throw BiometricKeyInvalidatedException(error)
         } catch (error: UnrecoverableKeyException) {
             throw BiometricKeyUnavailableException(error)
         }

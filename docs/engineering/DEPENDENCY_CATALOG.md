@@ -28,6 +28,7 @@ todas as funcionalidades associadas estejam implementadas.
 | Room | 2.8.5 | Aprovada | Persistência local estruturada, conforme a arquitetura offline-first. | 2026-12-02 |
 | KSP | 2.3.12 | Aprovada | Processamento de símbolos Kotlin, incluindo integração com Room. | 2026-12-02 |
 | Activity Compose | 1.13.0 | Aprovada | Integração entre Activity Android e interface Compose. | 2026-12-02 |
+| AndroidX Biometric | 1.4.0 | Aprovada | Autenticação biométrica forte associada a operações criptográficas via Keystore e CryptoObject. | 2026-12-03 |
 | Lifecycle | 2.10.0 | Aprovada | Integração dos componentes Android com o ciclo de vida. | 2026-12-02 |
 | JUnit | 4.13.2 | Aprovada | Execução de testes unitários JVM. | 2026-12-02 |
 
