@@ -4,6 +4,7 @@ import javax.crypto.AEADBadTagException
 import javax.crypto.spec.SecretKeySpec
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -86,6 +87,40 @@ class KeyEnvelopeTest {
                 masterKey(8),
                 masterKey(9)
             )
+        }
+    }
+
+    @Test
+    fun rewrapUsesFreshNonceAndPreservesOldEnvelope() {
+        val oldMaster = masterKey(7)
+        val newMaster = masterKey(9)
+        val generated = KeyEnvelope.create(oldMaster)
+
+        val rotated = KeyEnvelope.rewrap(
+            generated.envelope,
+            oldMaster,
+            newMaster
+        )
+
+        assertNotEquals(
+            generated.envelope.nonce.toList(),
+            rotated.nonce.toList()
+        )
+
+        val oldRecovered = KeyEnvelope.unwrap(
+            generated.envelope,
+            oldMaster
+        )
+        val newRecovered = KeyEnvelope.unwrap(
+            rotated,
+            newMaster
+        )
+
+        assertArrayEquals(generated.key.encoded, oldRecovered.encoded)
+        assertArrayEquals(generated.key.encoded, newRecovered.encoded)
+
+        assertThrows(AEADBadTagException::class.java) {
+            KeyEnvelope.unwrap(rotated, oldMaster)
         }
     }
 
