@@ -3,6 +3,7 @@ package app.lumiere.lifemanager.security
 import javax.crypto.AEADBadTagException
 import javax.crypto.spec.SecretKeySpec
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -22,6 +23,17 @@ class CryptoEngineTest {
         val decrypted = CryptoEngine.decrypt(encrypted, key, "test-key-1")
 
         assertArrayEquals(original, decrypted)
+    }
+
+    @Test
+    fun encryptionUsesTwelveByteNonce() {
+        val encrypted = CryptoEngine.encrypt(
+            "nonce validation".toByteArray(),
+            newKey(),
+            "test-key-1"
+        )
+
+        assertEquals(12, encrypted.nonce.size)
     }
 
     @Test
@@ -84,6 +96,126 @@ class CryptoEngineTest {
     }
 
     @Test
+    fun blankExpectedKeyIdentifierIsRejected() {
+        val key = newKey()
+        val encrypted = CryptoEngine.encrypt(
+            "private".toByteArray(),
+            key,
+            "test-key-1"
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            CryptoEngine.decrypt(encrypted, key, "")
+        }
+    }
+
+    @Test
+    fun oversizedExpectedKeyIdentifierIsRejected() {
+        val key = newKey()
+        val encrypted = CryptoEngine.encrypt(
+            "private".toByteArray(),
+            key,
+            "test-key-1"
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            CryptoEngine.decrypt(encrypted, key, "x".repeat(129))
+        }
+    }
+
+    @Test
+    fun unsupportedPayloadVersionIsRejected() {
+        val key = newKey()
+        val encrypted = CryptoEngine.encrypt(
+            "private".toByteArray(), key, "test-key-1"
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            CryptoEngine.decrypt(encrypted.copy(formatVersion = 99), key, "test-key-1")
+        }
+    }
+
+    @Test
+    fun invalidNonceSizeIsRejected() {
+        val key = newKey()
+        val encrypted = CryptoEngine.encrypt(
+            "private".toByteArray(), key, "test-key-1"
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            CryptoEngine.decrypt(encrypted.copy(nonce = ByteArray(11)), key, "test-key-1")
+        }
+    }
+
+    @Test
+    fun ciphertextShorterThanAuthenticationTagIsRejected() {
+        val key = newKey()
+        val encrypted = CryptoEngine.encrypt(
+            "private".toByteArray(), key, "test-key-1"
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            CryptoEngine.decrypt(encrypted.copy(ciphertext = ByteArray(15)), key, "test-key-1")
+        }
+    }
+
+    @Test
+    fun blankPayloadKeyIdentifierIsRejected() {
+        val key = newKey()
+        val encrypted = CryptoEngine.encrypt(
+            "private".toByteArray(), key, "test-key-1"
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            CryptoEngine.decrypt(encrypted.copy(keyId = ""), key, "test-key-1")
+        }
+    }
+
+    @Test
+    fun oversizedPayloadKeyIdentifierIsRejected() {
+        val key = newKey()
+        val encrypted = CryptoEngine.encrypt(
+            "private".toByteArray(), key, "test-key-1"
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            CryptoEngine.decrypt(encrypted.copy(keyId = "x".repeat(129)), key, "test-key-1")
+        }
+    }
+
+
+    @Test
+    fun encryptRejectsAes128Key() {
+        val weakKey = SecretKeySpec(ByteArray(16), "AES")
+
+        assertThrows(IllegalArgumentException::class.java) {
+            CryptoEngine.encrypt(byteArrayOf(1, 2, 3), weakKey, "test-key-1")
+        }
+    }
+
+    @Test
+    fun encryptRejectsNonAesKey() {
+        val invalidKey = SecretKeySpec(ByteArray(32), "HmacSHA256")
+
+        assertThrows(IllegalArgumentException::class.java) {
+            CryptoEngine.encrypt(byteArrayOf(1, 2, 3), invalidKey, "test-key-1")
+        }
+    }
+
+    @Test
+    fun decryptRejectsAes128Key() {
+        val validKey = newKey()
+        val encrypted = CryptoEngine.encrypt(
+            byteArrayOf(1, 2, 3), validKey, "test-key-1"
+        )
+        val weakKey = SecretKeySpec(ByteArray(16), "AES")
+
+        assertThrows(IllegalArgumentException::class.java) {
+            CryptoEngine.decrypt(encrypted, weakKey, "test-key-1")
+        }
+    }
+
+    @Test
     fun emptyDataCanBeEncryptedAndDecrypted() {
         val key = newKey()
         val encrypted = CryptoEngine.encrypt(
@@ -97,4 +229,23 @@ class CryptoEngineTest {
             CryptoEngine.decrypt(encrypted, key, "test-key-1")
         )
     }
+
+    @Test
+    fun encryptRejectsBlankKeyIdentifier() {
+        assertThrows(IllegalArgumentException::class.java) {
+            CryptoEngine.encrypt(byteArrayOf(1, 2, 3), newKey(), "")
+        }
+    }
+
+    @Test
+    fun encryptRejectsOversizedKeyIdentifier() {
+        assertThrows(IllegalArgumentException::class.java) {
+            CryptoEngine.encrypt(
+                byteArrayOf(1, 2, 3),
+                newKey(),
+                "x".repeat(129)
+            )
+        }
+    }
+
 }

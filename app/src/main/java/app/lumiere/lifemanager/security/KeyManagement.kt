@@ -57,7 +57,9 @@ class KeyManagement(
                 .build()
         )
 
-        return generator.generateKey()
+        val generatedKey = generator.generateKey()
+        Aes256KeyValidator.requireAes256(generatedKey)
+        return generatedKey
     }
 
     fun getExistingMasterKey(version: Int = 1): SecretKey? {
@@ -68,13 +70,20 @@ class KeyManagement(
 
         if (!store.containsAlias(alias)) return null
 
-        return try {
+        val key = try {
             store.getKey(alias, null) as? SecretKey
                 ?: throw MasterKeyUnavailableException(
                     alias,
                     IllegalStateException("Tipo de chave inesperado.")
                 )
         } catch (error: UnrecoverableKeyException) {
+            throw MasterKeyUnavailableException(alias, error)
+        }
+
+        return try {
+            Aes256KeyValidator.requireAes256(key)
+            key
+        } catch (error: IllegalArgumentException) {
             throw MasterKeyUnavailableException(alias, error)
         }
     }

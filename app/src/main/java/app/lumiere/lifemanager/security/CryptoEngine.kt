@@ -1,7 +1,6 @@
 package app.lumiere.lifemanager.security
 
 import java.nio.charset.StandardCharsets
-import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -22,8 +21,6 @@ object CryptoEngine {
     private const val TAG_SIZE_BITS = 128
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
 
-    private val random = SecureRandom()
-
     fun encrypt(
         plainText: ByteArray,
         dataKey: SecretKey,
@@ -32,16 +29,16 @@ object CryptoEngine {
         require(keyId.isNotBlank() && keyId.length <= 128) {
             "Identificador de chave inválido."
         }
-
-        val nonce = ByteArray(NONCE_SIZE_BYTES)
-        random.nextBytes(nonce)
+        Aes256KeyValidator.requireAes256(dataKey)
 
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(
-            Cipher.ENCRYPT_MODE,
-            dataKey,
-            GCMParameterSpec(TAG_SIZE_BITS, nonce)
-        )
+        cipher.init(Cipher.ENCRYPT_MODE, dataKey)
+
+        val nonce = cipher.iv.copyOf()
+        require(nonce.size == NONCE_SIZE_BYTES) {
+            "O fornecedor criptográfico devolveu um nonce inválido."
+        }
+
         cipher.updateAAD(dataAad(keyId))
 
         return EncryptedPayload(
@@ -57,8 +54,18 @@ object CryptoEngine {
         dataKey: SecretKey,
         expectedKeyId: String
     ): ByteArray {
+        Aes256KeyValidator.requireAes256(dataKey)
+
         require(payload.formatVersion == FORMAT_VERSION) {
             "Versão de conteúdo não suportada."
+        }
+        require(
+            payload.keyId.isNotBlank() &&
+                payload.keyId.length <= 128 &&
+                expectedKeyId.isNotBlank() &&
+                expectedKeyId.length <= 128
+        ) {
+            "Identificador de chave inválido."
         }
         require(payload.keyId == expectedKeyId) {
             "A chave indicada não corresponde ao conteúdo."

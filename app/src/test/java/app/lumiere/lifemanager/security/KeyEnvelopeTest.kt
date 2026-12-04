@@ -68,13 +68,15 @@ class KeyEnvelopeTest {
         val rotated = KeyEnvelope.rewrap(
             generated.envelope,
             oldMaster,
-            newMaster
+            newMaster,
+            2
         )
 
         val recovered = KeyEnvelope.unwrap(rotated, newMaster)
 
         assertArrayEquals(generated.key.encoded, recovered.encoded)
         assertEquals(generated.keyId, rotated.keyId)
+        assertEquals(2, rotated.wrappingKeyVersion)
     }
 
     @Test
@@ -85,7 +87,8 @@ class KeyEnvelopeTest {
             KeyEnvelope.rewrap(
                 generated.envelope,
                 masterKey(8),
-                masterKey(9)
+                masterKey(9),
+                2
             )
         }
     }
@@ -99,7 +102,8 @@ class KeyEnvelopeTest {
         val rotated = KeyEnvelope.rewrap(
             generated.envelope,
             oldMaster,
-            newMaster
+            newMaster,
+            2
         )
 
         assertNotEquals(
@@ -124,6 +128,106 @@ class KeyEnvelopeTest {
         }
     }
 
+
+    @Test
+    fun createStoresWrappingKeyVersion() {
+        val master = masterKey(7)
+        val generated = KeyEnvelope.create(master, 3)
+
+        assertEquals(3, generated.envelope.wrappingKeyVersion)
+
+        val recovered = KeyEnvelope.unwrap(generated.envelope, master)
+        assertArrayEquals(generated.key.encoded, recovered.encoded)
+    }
+
+    @Test
+    fun alteredWrappingKeyVersionIsRejected() {
+        val master = masterKey(7)
+        val generated = KeyEnvelope.create(master, 1)
+        val altered = generated.envelope.copy(wrappingKeyVersion = 2)
+
+        assertThrows(AEADBadTagException::class.java) {
+            KeyEnvelope.unwrap(altered, master)
+        }
+    }
+
+    @Test
+    fun createRejectsInvalidWrappingKeyVersion() {
+        assertThrows(IllegalArgumentException::class.java) {
+            KeyEnvelope.create(masterKey(7), 0)
+        }
+    }
+
+    @Test
+    fun rewrapRejectsInvalidNewMasterKeyVersion() {
+        val master = masterKey(7)
+        val generated = KeyEnvelope.create(master)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            KeyEnvelope.rewrap(
+                generated.envelope,
+                master,
+                masterKey(9),
+                0
+            )
+        }
+    }
+
+
+    @Test
+    fun unwrapRejectsAes128MasterKey() {
+        val generated = KeyEnvelope.create(masterKey(7))
+        val weakKey = SecretKeySpec(ByteArray(16), "AES")
+
+        assertThrows(IllegalArgumentException::class.java) {
+            KeyEnvelope.unwrap(generated.envelope, weakKey)
+        }
+    }
+
+    @Test
+    fun rewrapRejectsAes128OldMasterKey() {
+        val generated = KeyEnvelope.create(masterKey(7))
+        val weakOldMaster = SecretKeySpec(ByteArray(16), "AES")
+
+        assertThrows(IllegalArgumentException::class.java) {
+            KeyEnvelope.rewrap(
+                generated.envelope,
+                weakOldMaster,
+                masterKey(9),
+                2
+            )
+        }
+    }
+
+    @Test
+    fun createRejectsAes128MasterKey() {
+        val weakKey = SecretKeySpec(ByteArray(16), "AES")
+
+        assertThrows(IllegalArgumentException::class.java) {
+            KeyEnvelope.create(weakKey)
+        }
+    }
+
+    @Test
+    fun createRejectsNonAesMasterKey() {
+        val invalidKey = SecretKeySpec(ByteArray(32), "HmacSHA256")
+
+        assertThrows(IllegalArgumentException::class.java) {
+            KeyEnvelope.create(invalidKey)
+        }
+    }
+
+    @Test
+    fun rewrapRejectsInvalidNewMasterKey() {
+        val oldMaster = masterKey(7)
+        val generated = KeyEnvelope.create(oldMaster)
+        val weakKey = SecretKeySpec(ByteArray(16), "AES")
+
+        assertThrows(IllegalArgumentException::class.java) {
+            KeyEnvelope.rewrap(generated.envelope, oldMaster, weakKey, 2)
+        }
+    }
+
     @Test
     fun eachGeneratedDataKeyHasDifferentIdentifier() {
         val master = masterKey(7)
@@ -133,4 +237,49 @@ class KeyEnvelopeTest {
 
         assertEquals(false, first.keyId == second.keyId)
     }
+
+    @Test
+    fun unwrapRejectsBlankKeyIdentifier() {
+        val master = masterKey(7)
+        val generated = KeyEnvelope.create(master)
+        val invalid = generated.envelope.copy(keyId = "")
+
+        assertThrows(IllegalArgumentException::class.java) {
+            KeyEnvelope.unwrap(invalid, master)
+        }
+    }
+
+    @Test
+    fun unwrapRejectsOversizedKeyIdentifier() {
+        val master = masterKey(7)
+        val generated = KeyEnvelope.create(master)
+        val invalid = generated.envelope.copy(keyId = "x".repeat(129))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            KeyEnvelope.unwrap(invalid, master)
+        }
+    }
+
+    @Test
+    fun unwrapRejectsInvalidNonceSize() {
+        val master = masterKey(7)
+        val generated = KeyEnvelope.create(master)
+        val invalid = generated.envelope.copy(nonce = ByteArray(11))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            KeyEnvelope.unwrap(invalid, master)
+        }
+    }
+
+    @Test
+    fun unwrapRejectsCiphertextShorterThanAuthenticationTag() {
+        val master = masterKey(7)
+        val generated = KeyEnvelope.create(master)
+        val invalid = generated.envelope.copy(encryptedKey = ByteArray(15))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            KeyEnvelope.unwrap(invalid, master)
+        }
+    }
+
 }

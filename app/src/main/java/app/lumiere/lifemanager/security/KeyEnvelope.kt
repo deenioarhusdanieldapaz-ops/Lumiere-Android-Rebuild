@@ -11,6 +11,7 @@ import javax.crypto.spec.SecretKeySpec
 data class WrappedKeyEnvelope(
     val formatVersion: Int,
     val keyId: String,
+    val wrappingKeyVersion: Int,
     val nonce: ByteArray,
     val encryptedKey: ByteArray
 )
@@ -33,7 +34,15 @@ object KeyEnvelope {
 
     private val random = SecureRandom()
 
-    fun create(masterKey: SecretKey): GeneratedDataKey {
+    fun create(
+        masterKey: SecretKey,
+        masterKeyVersion: Int = 1
+    ): GeneratedDataKey {
+        require(masterKeyVersion >= 1) {
+            "Versão da chave mestra inválida."
+        }
+        Aes256KeyValidator.requireAes256(masterKey)
+
         val rawDataKey = ByteArray(KEY_SIZE_BYTES)
         random.nextBytes(rawDataKey)
 
@@ -47,7 +56,7 @@ object KeyEnvelope {
                 "O Keystore devolveu um nonce com tamanho inesperado."
             }
 
-            cipher.updateAAD(keyAad(keyId))
+            cipher.updateAAD(keyAad(keyId, masterKeyVersion))
             val encryptedKey = cipher.doFinal(rawDataKey)
 
             return GeneratedDataKey(
@@ -56,6 +65,7 @@ object KeyEnvelope {
                 envelope = WrappedKeyEnvelope(
                     formatVersion = FORMAT_VERSION,
                     keyId = keyId,
+                    wrappingKeyVersion = masterKeyVersion,
                     nonce = nonce,
                     encryptedKey = encryptedKey
                 )
@@ -72,8 +82,15 @@ object KeyEnvelope {
     fun rewrap(
         envelope: WrappedKeyEnvelope,
         oldMasterKey: SecretKey,
-        newMasterKey: SecretKey
+        newMasterKey: SecretKey,
+        newMasterKeyVersion: Int
     ): WrappedKeyEnvelope {
+        require(newMasterKeyVersion >= 1) {
+            "Versão da nova chave mestra inválida."
+        }
+        Aes256KeyValidator.requireAes256(oldMasterKey)
+        Aes256KeyValidator.requireAes256(newMasterKey)
+
         val rawDataKey = unwrapRaw(envelope, oldMasterKey)
 
         try {
@@ -85,9 +102,10 @@ object KeyEnvelope {
                 "O Keystore devolveu um nonce com tamanho inesperado."
             }
 
-            cipher.updateAAD(keyAad(envelope.keyId))
+            cipher.updateAAD(keyAad(envelope.keyId, newMasterKeyVersion))
 
             return envelope.copy(
+                wrappingKeyVersion = newMasterKeyVersion,
                 nonce = nonce,
                 encryptedKey = cipher.doFinal(rawDataKey)
             )
@@ -100,6 +118,7 @@ object KeyEnvelope {
         envelope: WrappedKeyEnvelope,
         masterKey: SecretKey
     ): SecretKey {
+        Aes256KeyValidator.requireAes256(masterKey)
         val rawDataKey = unwrapRaw(envelope, masterKey)
 
         try {
@@ -113,11 +132,16 @@ object KeyEnvelope {
         envelope: WrappedKeyEnvelope,
         masterKey: SecretKey
     ): ByteArray {
+        Aes256KeyValidator.requireAes256(masterKey)
+
         require(envelope.formatVersion == FORMAT_VERSION) {
             "Versão de envelope não suportada."
         }
         require(envelope.keyId.isNotBlank() && envelope.keyId.length <= 128) {
             "Identificador de chave inválido."
+        }
+        require(envelope.wrappingKeyVersion >= 1) {
+            "Versão da chave mestra inválida."
         }
         require(envelope.nonce.size == NONCE_SIZE_BYTES) {
             "Nonce do envelope inválido."
@@ -132,7 +156,9 @@ object KeyEnvelope {
             masterKey,
             GCMParameterSpec(TAG_SIZE_BITS, envelope.nonce)
         )
-        cipher.updateAAD(keyAad(envelope.keyId))
+        cipher.updateAAD(
+            keyAad(envelope.keyId, envelope.wrappingKeyVersion)
+        )
 
         val rawDataKey = cipher.doFinal(envelope.encryptedKey)
 
@@ -146,8 +172,11 @@ object KeyEnvelope {
         return rawDataKey
     }
 
-    private fun keyAad(keyId: String): ByteArray {
-        return "lumiere:data-key:v$FORMAT_VERSION:$keyId"
+    private fun keyAad(
+        keyId: String,
+        masterKeyVersion: Int
+    ): ByteArray {
+        return "lumiere:data-key:v$FORMAT_VERSION:$masterKeyVersion:$keyId"
             .toByteArray(StandardCharsets.UTF_8)
     }
 }
