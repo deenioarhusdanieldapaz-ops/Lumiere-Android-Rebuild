@@ -1,0 +1,480 @@
+package app.lumiere.lifemanager.actions
+
+import androidx.room.withTransaction
+import app.lumiere.lifemanager.AppDatabase
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+class RecoveryCoordinator(
+    private val database: AppDatabase,
+    handlers: Collection<RecoveryHandler>,
+    private val policy: RecoveryPolicy = RecoveryPolicy(),
+    private val leaseDurationMillis: Long = 300_000L
+) {
+    private val handlersByKey = handlers.associateBy { it.key }
+    private val mutex = Mutex()
+
+    init {
+        require(handlersByKey.size == handlers.size) {
+            "Existem recoveryHandlerKey duplicados."
+        }
+        require(handlersByKey.keys.all { it.isNotBlank() }) {
+            "recoveryHandlerKey não pode estar vazio."
+        }
+        require(leaseDurationMillis > 0L) {
+            "A duração do lease deve ser positiva."
+        }
+    }
+
+    suspend fun recover(
+        executionId: String,
+        nowEpochMillis: Long
+    ): RecoveryResult = mutex.withLock {
+        require(executionId.isNotBlank())
+        require(nowEpochMillis >= 0L)
+        require(nowEpochMillis <= Long.MAX_VALUE - leaseDurationMillis) {
+            "Data de expiração do lease excede o limite."
+        }
+
+        val dao = database.executionAttemptDao()
+        val original = dao.getByExecutionId(executionId)
+            ?: error("Tentativa de execução inexistente.")
+
+        val originalStatus = runCatching {
+            RecoveryStatus.valueOf(original.status)
+        }.getOrElse {
+            return@withLock RecoveryResult(
+                executionId,
+                RecoveryStatus.MANUAL_INTERVENTION,
+                RecoveryDecision.MANUAL_INTERVENTION,
+                "UNKNOWN_ATTEMPT_STATUS"
+            )
+        }
+
+        when (originalStatus) {
+            RecoveryStatus.COMPLETED,
+            RecoveryStatus.COMPENSATED,
+            RecoveryStatus.COMPENSATION_FAILED,
+            RecoveryStatus.FAILED,
+            RecoveryStatus.CANCELLED,
+            RecoveryStatus.MANUAL_INTERVENTION -> {
+                val decision = when (originalStatus) {
+                    RecoveryStatus.COMPLETED -> RecoveryDecision.COMPLETE
+                    RecoveryStatus.COMPENSATION_FAILED,
+                    RecoveryStatus.MANUAL_INTERVENTION ->
+                        RecoveryDecision.MANUAL_INTERVENTION
+                    else -> RecoveryDecision.FAIL
+                }
+                return@withLock RecoveryResult(
+                    executionId,
+                    originalStatus,
+                    decision,
+                    "TERMINAL_STATE"
+                )
+            }
+            else -> Unit
+        }
+
+        if (
+            originalStatus == RecoveryStatus.RETRY_WAIT &&
+            (original.nextAttemptAtEpochMillis ?: Long.MAX_VALUE) > nowEpochMillis
+        ) {
+            return@withLock RecoveryResult(
+                executionId,
+                RecoveryStatus.RETRY_WAIT,
+                RecoveryDecision.WAIT,
+                "RETRY_NOT_DUE"
+            )
+        }
+
+        val owner = UUID.randomUUID().toString()
+        val leaseExpiresAt = nowEpochMillis + leaseDurationMillis
+
+        // Claim atómico: também permite retomar RUNNING cujo lease expirou.
+        val claimed = database.withTransaction {
+            val current = dao.getByExecutionId(executionId)
+                ?: return@withTransaction null
+
+            if (current.status != original.status) {
+                return@withTransaction null
+            }
+
+            val changed = dao.claimForRecovery(
+                executionId = executionId,
+                expectedStatus = current.status,
+                now = nowEpochMillis,
+                owner = owner,
+                leaseExpiresAt = leaseExpiresAt
+            )
+
+            if (changed != 1) null
+            else dao.getByExecutionId(executionId)
+        } ?: return@withLock RecoveryResult(
+            executionId,
+            originalStatus,
+            RecoveryDecision.WAIT,
+            "RECOVERY_CLAIM_LOST_OR_LEASE_ACTIVE"
+        )
+
+        val handler = handlersByKey[claimed.recoveryHandlerKey]
+            ?: return@withLock persistStatus(
+                claimed,
+                RecoveryStatus.MANUAL_INTERVENTION,
+                RecoveryDecision.MANUAL_INTERVENTION,
+                nowEpochMillis,
+                "RECOVERY_HANDLER_NOT_FOUND"
+            )
+
+        var inspection = try {
+            if (originalStatus == RecoveryStatus.RETRY_WAIT) {
+                handler.retry(claimed)
+            } else {
+                handler.inspect(claimed)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            RecoveryInspection(
+                result = EffectInspection.UNKNOWN,
+                errorCode = "RECOVERY_HANDLER_EXCEPTION"
+            )
+        }
+
+        if (inspection.result == EffectInspection.PARTIALLY_APPLIED) {
+            inspection = try {
+                handler.reconcile(claimed, inspection)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                RecoveryInspection(
+                    result = EffectInspection.UNKNOWN,
+                    errorCode = "RECONCILIATION_EXCEPTION"
+                )
+            }
+        }
+
+        if (inspection.result == EffectInspection.PARTIALLY_APPLIED) {
+            val compensation = try {
+                handler.compensate(claimed, inspection)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                RecoveryInspection(
+                    result = EffectInspection.UNKNOWN,
+                    errorCode = "COMPENSATION_EXCEPTION"
+                )
+            }
+
+            return@withLock if (compensation.compensationCompleted) {
+                finishAsFailure(
+                    claimed,
+                    RecoveryStatus.COMPENSATED,
+                    nowEpochMillis,
+                    "COMPENSATION_CONFIRMED",
+                    compensation.checkpoint
+                )
+            } else {
+                finishAsFailure(
+                    claimed,
+                    RecoveryStatus.COMPENSATION_FAILED,
+                    nowEpochMillis,
+                    compensation.errorCode ?: "COMPENSATION_NOT_CONFIRMED",
+                    compensation.checkpoint,
+                    RecoveryDecision.MANUAL_INTERVENTION
+                )
+            }
+        }
+
+        val (decision, retry) = policy.decide(
+            inspection,
+            claimed.attemptCount,
+            nowEpochMillis
+        )
+
+        when (decision) {
+            RecoveryDecision.COMPLETE -> {
+                val payload = inspection.resultPayload
+                if (payload.isNullOrBlank()) {
+                    persistStatus(
+                        claimed,
+                        RecoveryStatus.MANUAL_INTERVENTION,
+                        RecoveryDecision.MANUAL_INTERVENTION,
+                        nowEpochMillis,
+                        "APPLIED_WITHOUT_RESULT_PAYLOAD",
+                        inspection.checkpoint
+                    )
+                } else {
+                    complete(claimed, payload, nowEpochMillis)
+                }
+            }
+
+            RecoveryDecision.RETRY -> persistStatus(
+                claimed,
+                RecoveryStatus.RETRY_WAIT,
+                RecoveryDecision.RETRY,
+                nowEpochMillis,
+                inspection.errorCode ?: "EFFECT_NOT_APPLIED",
+                inspection.checkpoint,
+                retry?.nextAttemptAtEpochMillis
+            )
+
+            RecoveryDecision.MANUAL_INTERVENTION -> persistStatus(
+                claimed,
+                RecoveryStatus.MANUAL_INTERVENTION,
+                decision,
+                nowEpochMillis,
+                inspection.errorCode ?: "EFFECT_STATE_UNKNOWN",
+                inspection.checkpoint
+            )
+
+            RecoveryDecision.FAIL -> finishAsFailure(
+                claimed,
+                RecoveryStatus.FAILED,
+                nowEpochMillis,
+                inspection.errorCode ?: "RETRY_LIMIT_REACHED",
+                inspection.checkpoint
+            )
+
+            RecoveryDecision.RECONCILE,
+            RecoveryDecision.COMPENSATE,
+            RecoveryDecision.WAIT -> persistStatus(
+                claimed,
+                RecoveryStatus.NEEDS_RECONCILIATION,
+                decision,
+                nowEpochMillis,
+                inspection.errorCode ?: "RECONCILIATION_REQUIRED",
+                inspection.checkpoint
+            )
+        }
+    }
+
+    private suspend fun complete(
+        attempt: ExecutionAttemptEntity,
+        payload: String,
+        now: Long
+    ): RecoveryResult = database.withTransaction {
+        val attempts = database.executionAttemptDao()
+        val current = attempts.getByExecutionId(attempt.executionId)
+            ?: error("Tentativa desapareceu.")
+
+        check(current.status == RecoveryStatus.RUNNING.name)
+        check(current.recoveryLeaseOwner == attempt.recoveryLeaseOwner)
+        check(current.recoveryLeaseOwner != null)
+
+        val records = database.executionRecordDao()
+        val existing = records.getByIdempotencyKey(attempt.idempotencyKey)
+
+        if (existing == null) {
+            check(records.getByExecutionId(attempt.executionId) == null)
+
+            records.insert(
+                ExecutionRecordEntity(
+                    executionId = attempt.executionId,
+                    actionId = attempt.actionId,
+                    approvalId = attempt.approvalId,
+                    idempotencyKey = attempt.idempotencyKey,
+                    correlationId = attempt.correlationId,
+                    resultPayload = payload,
+                    completedAtEpochMillis = now
+                )
+            )
+        } else {
+            check(
+                existing.executionId == attempt.executionId &&
+                existing.actionId == attempt.actionId &&
+                existing.approvalId == attempt.approvalId &&
+                existing.idempotencyKey == attempt.idempotencyKey &&
+                existing.correlationId == attempt.correlationId &&
+                existing.resultPayload == payload
+            ) {
+                "Conflito com registo de execução existente."
+            }
+        }
+
+        val actionDao = database.actionStateDao()
+        val action = actionDao.get(attempt.actionId)
+            ?: error("Estado da ação inexistente.")
+
+        if (action.state == ActionState.EXECUTING.name) {
+            ActionStateMachine.requireTransition(
+                ActionState.EXECUTING,
+                ActionState.EXECUTED
+            )
+
+            val changed = actionDao.compareAndSet(
+                actionId = attempt.actionId,
+                expectedState = ActionState.EXECUTING.name,
+                expectedActionVersion = action.actionVersion,
+                newState = ActionState.EXECUTED.name,
+                newActionVersion = action.actionVersion,
+                newDataRevision = action.dataRevision,
+                updatedAt = now,
+                reasonCode = "RECOVERY_EFFECT_CONFIRMED"
+            )
+            check(changed == 1)
+        } else {
+            check(action.state == ActionState.EXECUTED.name) {
+                "Estado da ação incompatível com efeito aplicado."
+            }
+        }
+
+        val changed = attempts.updateClaimed(
+            executionId = attempt.executionId,
+            owner = requireNotNull(attempt.recoveryLeaseOwner),
+            now = now,
+            newStatus = RecoveryStatus.COMPLETED.name,
+            attemptCount = current.attemptCount,
+            updatedAt = now,
+            nextAttemptAt = null,
+            lastAttemptAt = current.lastAttemptAtEpochMillis,
+            lastErrorCode = null,
+            checkpoint = null
+        )
+
+        check(changed == 1) {
+            "Lease expirado ou proprietário alterado durante a conclusão."
+        }
+
+        ActionAuditRecorder.record(
+            database = database,
+            actionId = attempt.actionId,
+            eventType = "RECOVERY_COMPLETED",
+            occurredAtEpochMillis = now,
+            executionId = attempt.executionId,
+            approvalId = attempt.approvalId,
+            correlationId = attempt.correlationId,
+            fromState = ActionState.EXECUTING.name,
+            toState = ActionState.EXECUTED.name,
+            reasonCode = "RECOVERY_EFFECT_CONFIRMED"
+        )
+
+        RecoveryResult(
+            attempt.executionId,
+            RecoveryStatus.COMPLETED,
+            RecoveryDecision.COMPLETE,
+            "RECOVERY_COMPLETED"
+        )
+    }
+
+    private suspend fun finishAsFailure(
+        attempt: ExecutionAttemptEntity,
+        status: RecoveryStatus,
+        now: Long,
+        reason: String,
+        checkpoint: String?,
+        decision: RecoveryDecision = RecoveryDecision.FAIL
+    ): RecoveryResult = database.withTransaction {
+        val targetActionState = if (
+            status == RecoveryStatus.COMPENSATION_FAILED
+        ) {
+            ActionState.CONFLICT
+        } else {
+            ActionState.FAILED
+        }
+
+        val actionDao = database.actionStateDao()
+        val action = actionDao.get(attempt.actionId)
+            ?: error("Estado da ação inexistente.")
+
+        if (action.state == ActionState.EXECUTING.name) {
+            ActionStateMachine.requireTransition(
+                ActionState.EXECUTING,
+                targetActionState
+            )
+            val changed = actionDao.compareAndSet(
+                actionId = attempt.actionId,
+                expectedState = ActionState.EXECUTING.name,
+                expectedActionVersion = action.actionVersion,
+                newState = targetActionState.name,
+                newActionVersion = action.actionVersion,
+                newDataRevision = action.dataRevision,
+                updatedAt = now,
+                reasonCode = reason
+            )
+            check(changed == 1)
+        } else {
+            check(action.state == targetActionState.name) {
+                "Estado da ação incompatível com o resultado da recuperação."
+            }
+        }
+
+        val changed = database.executionAttemptDao().updateClaimed(
+            executionId = attempt.executionId,
+            owner = requireNotNull(attempt.recoveryLeaseOwner),
+            now = now,
+            newStatus = status.name,
+            attemptCount = attempt.attemptCount,
+            updatedAt = now,
+            nextAttemptAt = null,
+            lastAttemptAt = attempt.lastAttemptAtEpochMillis,
+            lastErrorCode = reason,
+            checkpoint = checkpoint
+        )
+        check(changed == 1) {
+            "Lease expirado ou proprietário alterado durante a finalização."
+        }
+
+        ActionAuditRecorder.record(
+            database = database,
+            actionId = attempt.actionId,
+            eventType = "RECOVERY_FAILED",
+            occurredAtEpochMillis = now,
+            executionId = attempt.executionId,
+            approvalId = attempt.approvalId,
+            correlationId = attempt.correlationId,
+            fromState = ActionState.EXECUTING.name,
+            toState = targetActionState.name,
+            reasonCode = reason
+        )
+
+        RecoveryResult(
+            attempt.executionId,
+            status,
+            decision,
+            reason
+        )
+    }
+
+    private suspend fun persistStatus(
+        attempt: ExecutionAttemptEntity,
+        status: RecoveryStatus,
+        decision: RecoveryDecision,
+        now: Long,
+        reason: String,
+        checkpoint: String? = null,
+        nextAttemptAt: Long? = null
+    ): RecoveryResult = database.withTransaction {
+        val changed = database.executionAttemptDao().updateClaimed(
+            executionId = attempt.executionId,
+            owner = requireNotNull(attempt.recoveryLeaseOwner),
+            now = now,
+            newStatus = status.name,
+            attemptCount = attempt.attemptCount,
+            updatedAt = now,
+            nextAttemptAt = nextAttemptAt,
+            lastAttemptAt = attempt.lastAttemptAtEpochMillis,
+            lastErrorCode = reason,
+            checkpoint = checkpoint
+        )
+        check(changed == 1) {
+            "Lease expirado ou proprietário alterado durante a atualização."
+        }
+
+        ActionAuditRecorder.record(
+            database = database,
+            actionId = attempt.actionId,
+            eventType = "RECOVERY_STATUS_CHANGED",
+            occurredAtEpochMillis = now,
+            executionId = attempt.executionId,
+            approvalId = attempt.approvalId,
+            correlationId = attempt.correlationId,
+            fromState = attempt.status,
+            toState = status.name,
+            reasonCode = reason
+        )
+
+        RecoveryResult(attempt.executionId, status, decision, reason)
+    }
+}

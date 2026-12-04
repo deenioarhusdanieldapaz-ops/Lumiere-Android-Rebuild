@@ -2,7 +2,7 @@ name: Lumiere Android CI
 
 on:
   push:
-    branches: [main]
+    branches: [fase3-bloco6-etapa1]
   pull_request:
     branches: [main]
   workflow_dispatch:

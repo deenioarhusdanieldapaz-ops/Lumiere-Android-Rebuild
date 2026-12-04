@@ -4,7 +4,7 @@ set -Eeuo pipefail
 cd "$(dirname "$0")"
 ROOT="$(pwd)"
 REPO="deenioarhusdanieldapaz-ops/Lumiere-Android-Rebuild"
-BRANCH="main"
+BRANCH="fase3-bloco6-etapa1"
 WORKFLOW="android-ci.yml"
 GRADLE_VERSION="9.5.0"
 TMP="$(mktemp -d)"
@@ -72,20 +72,20 @@ publish_commit() {
 }
 
 push_pending() {
-    git fetch origin main >/dev/null 2>&1 || true
+    git fetch origin "$BRANCH" >/dev/null 2>&1 || true
 
-    if git show-ref --verify --quiet refs/remotes/origin/main; then
-        git merge-base --is-ancestor origin/main HEAD ||
+    if git show-ref --verify --quiet refs/remotes/origin/"$BRANCH"; then
+        git merge-base --is-ancestor "origin/$BRANCH" HEAD ||
             fail "O remoto avançou ou divergiu. Não será feito force push."
 
-        if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ]; then
+        if [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$BRANCH")" ]; then
             return 1
         fi
     fi
 
     confirm "Autorizas publicar o commit $(git rev-parse --short HEAD)?"
 
-    git push -u origin main
+    git push -u origin "$BRANCH"
 }
 
 wait_run() {
@@ -98,7 +98,7 @@ wait_run() {
         id="$(gh run list \
             --repo "$REPO" \
             --workflow "$WORKFLOW" \
-            --branch main \
+            --branch "$BRANCH" \
             --limit 20 \
             --json databaseId,headSha,event \
             --jq ".[] | select(.headSha == \"$sha\" and .event == \"push\") | .databaseId" \
