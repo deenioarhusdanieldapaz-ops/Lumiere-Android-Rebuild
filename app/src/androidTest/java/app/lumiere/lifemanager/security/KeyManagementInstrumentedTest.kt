@@ -75,8 +75,8 @@ class KeyManagementInstrumentedTest {
             "AES",
             "AndroidKeyStore"
         )
-        val createdInfo = factory.getKeySpec(created, KeyInfo::class.java)
-        val recoveredInfo = factory.getKeySpec(recovered, KeyInfo::class.java)
+        val createdInfo = factory.getKeySpec(created, KeyInfo::class.java) as KeyInfo
+        val recoveredInfo = factory.getKeySpec(recovered, KeyInfo::class.java) as KeyInfo
 
         assertEquals(256, createdInfo.keySize)
         assertEquals(256, recoveredInfo.keySize)
