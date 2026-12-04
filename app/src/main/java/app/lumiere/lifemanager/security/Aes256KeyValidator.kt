@@ -28,7 +28,7 @@ object Aes256KeyValidator {
             SecretKeyFactory.getInstance(
                 "AES",
                 ANDROID_KEYSTORE
-            ).getKeySpec(key, KeyInfo::class.java)
+            ).getKeySpec(key, KeyInfo::class.java) as KeyInfo
         } catch (error: GeneralSecurityException) {
             throw IllegalArgumentException(
                 "Não foi possível validar os metadados da chave protegida.",
