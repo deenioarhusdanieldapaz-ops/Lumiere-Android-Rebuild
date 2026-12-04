@@ -27,6 +27,7 @@ class ActionStateMachineTest {
             ActionState.APPROVED to ActionState.EXPIRED,
             ActionState.APPROVED to ActionState.CANCELLED,
 
+            ActionState.EXECUTING to ActionState.EXECUTED,
             ActionState.EXECUTING to ActionState.CONFLICT,
             ActionState.EXECUTING to ActionState.FAILED,
             ActionState.EXECUTING to ActionState.CANCELLED
@@ -57,6 +58,7 @@ class ActionStateMachineTest {
             ActionState.APPROVED to ActionState.CONFLICT,
             ActionState.APPROVED to ActionState.EXPIRED,
             ActionState.APPROVED to ActionState.CANCELLED,
+            ActionState.EXECUTING to ActionState.EXECUTED,
             ActionState.EXECUTING to ActionState.CONFLICT,
             ActionState.EXECUTING to ActionState.FAILED,
             ActionState.EXECUTING to ActionState.CANCELLED
@@ -75,11 +77,12 @@ class ActionStateMachineTest {
     }
 
     @Test
-    fun executedCannotBeReachedByStateMachineInThisStage() {
+    fun executedCanOnlyBeReachedFromExecuting() {
         ActionState.values().forEach { current ->
-            assertFalse(
-                "EXECUTED foi aceite a partir de $current",
-                ActionStateMachine.canTransition(current, ActionState.EXECUTED)
+            val expected = current == ActionState.EXECUTING
+            assertTrue(
+                "Transição para EXECUTED incorreta a partir de $current",
+                ActionStateMachine.canTransition(current, ActionState.EXECUTED) == expected
             )
         }
     }
