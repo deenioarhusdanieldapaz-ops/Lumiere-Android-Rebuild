@@ -80,7 +80,7 @@ class ApprovalRepositoryInstrumentedTest {
     )
 
     @Test
-    fun approvalCanBeReservedOnlyOnce() = runBlocking {
+    fun approvalCanBeReservedOnlyOnce(): Unit = runBlocking {
         val db = database()
         try {
             val repository = prepareApproved(db)
@@ -122,7 +122,7 @@ class ApprovalRepositoryInstrumentedTest {
     }
 
     @Test
-    fun concurrentReservationsCannotExecuteTwice() = runBlocking {
+    fun concurrentReservationsCannotExecuteTwice(): Unit = runBlocking {
         val db = database()
         try {
             val repository = prepareApproved(db)
@@ -153,7 +153,7 @@ class ApprovalRepositoryInstrumentedTest {
     }
 
     @Test
-    fun expiredPendingApprovalCannotBeApproved() = runBlocking {
+    fun expiredPendingApprovalCannotBeApproved(): Unit = runBlocking {
         val db = database()
         try {
             seedAction(db)
@@ -178,7 +178,7 @@ class ApprovalRepositoryInstrumentedTest {
     }
 
     @Test
-    fun changedDataInvalidatesPendingApproval() = runBlocking {
+    fun changedDataInvalidatesPendingApproval(): Unit = runBlocking {
         val db = database()
         try {
             seedAction(db)
@@ -214,7 +214,7 @@ class ApprovalRepositoryInstrumentedTest {
     }
 
     @Test
-    fun revalidationChecksPurposePermissionAndConflict() = runBlocking {
+    fun revalidationChecksPurposePermissionAndConflict(): Unit = runBlocking {
         val db = database()
         try {
             val repository = prepareApproved(db)
@@ -237,7 +237,7 @@ class ApprovalRepositoryInstrumentedTest {
     }
 
     @Test
-    fun rejectedApprovalCannotBeApprovedLater() = runBlocking {
+    fun rejectedApprovalCannotBeApprovedLater(): Unit = runBlocking {
         val db = database()
         try {
             seedAction(db)

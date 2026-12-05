@@ -41,7 +41,7 @@ class DatabaseMaintenanceCancellationTest {
     }
 
     @Test
-    fun cancelledActiveMaintenanceReleasesExclusiveAccess() = runBlocking {
+    fun cancelledActiveMaintenanceReleasesExclusiveAccess(): Unit = runBlocking {
         withTimeout(5_000) {
             val maintenanceEntered = CompletableDeferred<Unit>()
 

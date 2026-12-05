@@ -41,7 +41,7 @@ class DatabaseOperationQueueTest {
     }
 
     @Test
-    fun cancelledWaitingOperationDoesNotBlockQueue() = runBlocking {
+    fun cancelledWaitingOperationDoesNotBlockQueue(): Unit = runBlocking {
         withTimeout(5_000) {
             val maintenanceEntered = CompletableDeferred<Unit>()
             val releaseMaintenance = CompletableDeferred<Unit>()
@@ -82,7 +82,7 @@ class DatabaseOperationQueueTest {
     }
 
     @Test
-    fun consecutiveMaintenanceRequestsKeepQueueOrder() = runBlocking {
+    fun consecutiveMaintenanceRequestsKeepQueueOrder(): Unit = runBlocking {
         withTimeout(5_000) {
             val firstOperationEntered = CompletableDeferred<Unit>()
             val releaseFirstOperation = CompletableDeferred<Unit>()

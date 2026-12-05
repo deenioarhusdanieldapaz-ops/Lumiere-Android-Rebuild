@@ -42,7 +42,7 @@ class DatabaseOperationCoordinatorInstrumentedTest {
     }
 
     @Test
-    fun normalOperationsCanRunConcurrently() = runBlocking {
+    fun normalOperationsCanRunConcurrently(): Unit = runBlocking {
         withTimeout(5_000) {
             val bothEntered = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
@@ -75,7 +75,7 @@ class DatabaseOperationCoordinatorInstrumentedTest {
     }
 
     @Test
-    fun maintenanceWaitsAndBlocksLaterOperations() = runBlocking {
+    fun maintenanceWaitsAndBlocksLaterOperations(): Unit = runBlocking {
         withTimeout(5_000) {
             val firstEntered = CompletableDeferred<Unit>()
             val releaseFirst = CompletableDeferred<Unit>()
@@ -166,7 +166,7 @@ class DatabaseOperationCoordinatorInstrumentedTest {
         }
 
     @Test
-    fun cancelledActiveOperationReleasesItsAccess() = runBlocking {
+    fun cancelledActiveOperationReleasesItsAccess(): Unit = runBlocking {
         withTimeout(5_000) {
             val operationEntered = CompletableDeferred<Unit>()
 
@@ -196,7 +196,7 @@ class DatabaseOperationCoordinatorInstrumentedTest {
     }
 
     @Test
-    fun sessionIsInvalidatedAfterOperationEnds() = runBlocking {
+    fun sessionIsInvalidatedAfterOperationEnds(): Unit = runBlocking {
         var capturedSession: DatabaseSession? = null
 
         coordinator.withOperation { session ->

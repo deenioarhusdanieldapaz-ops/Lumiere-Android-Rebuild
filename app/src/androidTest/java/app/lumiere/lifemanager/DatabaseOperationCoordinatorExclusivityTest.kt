@@ -40,7 +40,7 @@ class DatabaseOperationCoordinatorExclusivityTest {
     }
 
     @Test
-    fun maintenanceWaitsForEveryActiveNormalOperation() = runBlocking {
+    fun maintenanceWaitsForEveryActiveNormalOperation(): Unit = runBlocking {
         withTimeout(5_000) {
             val firstEntered = CompletableDeferred<Unit>()
             val secondEntered = CompletableDeferred<Unit>()

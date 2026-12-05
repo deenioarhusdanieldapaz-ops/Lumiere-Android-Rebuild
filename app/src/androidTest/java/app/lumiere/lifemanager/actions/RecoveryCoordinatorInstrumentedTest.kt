@@ -89,7 +89,7 @@ class RecoveryCoordinatorInstrumentedTest {
     )
 
     @Test
-    fun appliedEffectCompletesActionAndCreatesRecord() = runBlocking {
+    fun appliedEffectCompletesActionAndCreatesRecord(): Unit = runBlocking {
         seedAttempt()
 
         val handler = FakeRecoveryHandler(
@@ -122,7 +122,7 @@ class RecoveryCoordinatorInstrumentedTest {
     }
 
     @Test
-    fun notAppliedSchedulesRetry() = runBlocking {
+    fun notAppliedSchedulesRetry(): Unit = runBlocking {
         seedAttempt()
 
         val handler = FakeRecoveryHandler(
@@ -150,7 +150,7 @@ class RecoveryCoordinatorInstrumentedTest {
     }
 
     @Test
-    fun unknownEffectRequiresManualIntervention() = runBlocking {
+    fun unknownEffectRequiresManualIntervention(): Unit = runBlocking {
         seedAttempt()
 
         val handler = FakeRecoveryHandler(
@@ -178,7 +178,7 @@ class RecoveryCoordinatorInstrumentedTest {
     }
 
     @Test
-    fun confirmedCompensationMarksActionFailed() = runBlocking {
+    fun confirmedCompensationMarksActionFailed(): Unit = runBlocking {
         seedAttempt()
 
         val handler = FakeRecoveryHandler(
@@ -210,7 +210,7 @@ class RecoveryCoordinatorInstrumentedTest {
     }
 
     @Test
-    fun unconfirmedCompensationCreatesConflict() = runBlocking {
+    fun unconfirmedCompensationCreatesConflict(): Unit = runBlocking {
         seedAttempt()
 
         val handler = FakeRecoveryHandler(
@@ -245,7 +245,7 @@ class RecoveryCoordinatorInstrumentedTest {
     }
 
     @Test
-    fun missingHandlerRequiresManualIntervention() = runBlocking {
+    fun missingHandlerRequiresManualIntervention(): Unit = runBlocking {
         seedAttempt()
 
         val coordinator = RecoveryCoordinator(
@@ -260,7 +260,7 @@ class RecoveryCoordinatorInstrumentedTest {
     }
 
     @Test
-    fun activeLeaseCannotBeClaimedAgain() = runBlocking {
+    fun activeLeaseCannotBeClaimedAgain(): Unit = runBlocking {
         seedAttempt(
             status = RecoveryStatus.RUNNING,
             leaseOwner = "owner-current",
@@ -287,7 +287,7 @@ class RecoveryCoordinatorInstrumentedTest {
     }
 
     @Test
-    fun expiredLeaseCanBeReclaimed() = runBlocking {
+    fun expiredLeaseCanBeReclaimed(): Unit = runBlocking {
         seedAttempt(
             status = RecoveryStatus.RUNNING,
             leaseOwner = "old-owner",
@@ -315,7 +315,7 @@ class RecoveryCoordinatorInstrumentedTest {
     }
 
     @Test
-    fun oldLeaseOwnerCannotUpdateAfterTakeover() = runBlocking {
+    fun oldLeaseOwnerCannotUpdateAfterTakeover(): Unit = runBlocking {
         seedAttempt(
             status = RecoveryStatus.RUNNING,
             leaseOwner = "old-owner",
@@ -356,7 +356,7 @@ class RecoveryCoordinatorInstrumentedTest {
     }
 
     @Test
-    fun retryWaitDoesNotRunBeforeScheduledTime() = runBlocking {
+    fun retryWaitDoesNotRunBeforeScheduledTime(): Unit = runBlocking {
         seedAttempt(
             status = RecoveryStatus.RETRY_WAIT,
             nextAttemptAt = 500L

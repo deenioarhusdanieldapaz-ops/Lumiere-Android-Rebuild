@@ -35,7 +35,7 @@ class ActionAuditEventInstrumentedTest {
     }
 
     @Test
-    fun auditEventIsPersistedAndQueryable() = runBlocking {
+    fun auditEventIsPersistedAndQueryable(): Unit = runBlocking {
         ActionAuditRecorder.record(
             database = db,
             actionId = "audit-action-1",
@@ -55,7 +55,7 @@ class ActionAuditEventInstrumentedTest {
     }
 
     @Test
-    fun eventsAreReturnedInChronologicalOrder() = runBlocking {
+    fun eventsAreReturnedInChronologicalOrder(): Unit = runBlocking {
         ActionAuditRecorder.record(
             db, "audit-action-2", "SECOND", 200L
         )
@@ -72,7 +72,7 @@ class ActionAuditEventInstrumentedTest {
     }
 
     @Test
-    fun rolledBackTransactionDoesNotKeepAuditEvent() = runBlocking {
+    fun rolledBackTransactionDoesNotKeepAuditEvent(): Unit = runBlocking {
         try {
             db.withTransaction {
                 ActionAuditRecorder.record(

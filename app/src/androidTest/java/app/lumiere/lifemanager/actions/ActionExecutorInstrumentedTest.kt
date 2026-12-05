@@ -84,7 +84,7 @@ class ActionExecutorInstrumentedTest {
     }
 
     @Test
-    fun completedExecutionIsNotRepeated() = runBlocking {
+    fun completedExecutionIsNotRepeated(): Unit = runBlocking {
         val request = approvedRequest()
         val calls = AtomicInteger(0)
 
@@ -121,7 +121,7 @@ class ActionExecutorInstrumentedTest {
     }
 
     @Test
-    fun concurrentRequestsCannotPersistEffectTwice() = runBlocking {
+    fun concurrentRequestsCannotPersistEffectTwice(): Unit = runBlocking {
         val request = approvedRequest()
         val calls = AtomicInteger(0)
 
@@ -157,7 +157,7 @@ class ActionExecutorInstrumentedTest {
     }
 
     @Test
-    fun idempotencyKeyCannotBeReusedForAnotherAction() = runBlocking {
+    fun idempotencyKeyCannotBeReusedForAnotherAction(): Unit = runBlocking {
         val first = executor.execute(approvedRequest()) { _ -> "first-effect" }
         assertEquals(ExecutionStatus.EXECUTED, first.status)
 
@@ -173,7 +173,7 @@ class ActionExecutorInstrumentedTest {
     }
 
     @Test
-    fun failedEffectDoesNotCreateCompletedRecord() = runBlocking {
+    fun failedEffectDoesNotCreateCompletedRecord(): Unit = runBlocking {
         val request = approvedRequest()
 
         try {
@@ -204,7 +204,7 @@ class ActionExecutorInstrumentedTest {
     }
 
     @Test
-    fun executionRecordCanBeQueriedByAction() = runBlocking {
+    fun executionRecordCanBeQueriedByAction(): Unit = runBlocking {
         val request = approvedRequest()
         val result = executor.execute(request) { _ -> "stored-result" }
 

@@ -66,7 +66,7 @@ class KeyRotationManagerInstrumentedTest {
     }
 
     @Test
-    fun rotationCountsEnvelopesInsideStartTransaction() = runBlocking {
+    fun rotationCountsEnvelopesInsideStartTransaction(): Unit = runBlocking {
         manager.createDataKey("TEST_A")
         manager.createDataKey("TEST_B")
 
@@ -78,7 +78,7 @@ class KeyRotationManagerInstrumentedTest {
     }
 
     @Test
-    fun newDataKeyCreationIsBlockedDuringPendingRotation() = runBlocking {
+    fun newDataKeyCreationIsBlockedDuringPendingRotation(): Unit = runBlocking {
         manager.createDataKey("TEST_BEFORE_ROTATION")
         manager.startRotation(2)
 
@@ -93,7 +93,7 @@ class KeyRotationManagerInstrumentedTest {
     }
 
     @Test
-    fun rotationPreservesOriginalDataKey() = runBlocking {
+    fun rotationPreservesOriginalDataKey(): Unit = runBlocking {
         val generated = manager.createDataKey("TEST_PRESERVATION")
         val originalKeyBytes = generated.key.encoded.copyOf()
 
@@ -132,7 +132,7 @@ class KeyRotationManagerInstrumentedTest {
     }
 
     @Test
-    fun pausedRotationCanResumeAndPreserveOriginalDataKey() = runBlocking {
+    fun pausedRotationCanResumeAndPreserveOriginalDataKey(): Unit = runBlocking {
         val generated = manager.createDataKey("TEST_PAUSED_RECOVERY")
         val originalKeyBytes = generated.key.encoded.copyOf()
         val rotation = manager.startRotation(2)
@@ -196,7 +196,7 @@ class KeyRotationManagerInstrumentedTest {
     }
 
     @Test
-    fun emptyRotationCompletesWithoutProcessingEnvelopes() = runBlocking {
+    fun emptyRotationCompletesWithoutProcessingEnvelopes(): Unit = runBlocking {
         val rotation = manager.startRotation(2)
 
         assertEquals(0, rotation.totalEnvelopeCount)
