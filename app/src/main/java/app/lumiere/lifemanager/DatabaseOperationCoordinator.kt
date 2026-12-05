@@ -7,14 +7,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/**
- * Sessão temporária de acesso à base de dados.
- *
- * A sessão é invalidada sempre que a operação termina,
- * incluindo quando ocorre uma exceção ou cancelamento.
- */
 class DatabaseSession internal constructor(
-    private val source: AppDatabase
+    private val source: () -> AppDatabase
 ) {
     @Volatile
     private var active = true
@@ -24,7 +18,7 @@ class DatabaseSession internal constructor(
             check(active) {
                 "A sessão da base de dados já terminou."
             }
-            return source
+            return source()
         }
 
     internal fun invalidate() {
@@ -32,30 +26,18 @@ class DatabaseSession internal constructor(
     }
 }
 
-/**
- * Coordena operações normais e manutenção exclusiva.
- *
- * Política:
- * - operações normais podem coexistir;
- * - manutenção aguarda todas as operações normais ativas;
- * - quando existe manutenção à espera, novas operações normais
- *   não ultrapassam essa manutenção;
- * - os pedidos são concedidos por ordem, agrupando apenas
- *   operações normais consecutivas no início da fila.
- *
- * Este coordenador não substitui as transações do Room.
- */
 class DatabaseOperationCoordinator(
-    private val source: AppDatabase
+    initialDatabase: AppDatabase
 ) {
+    @Volatile
+    private var source: AppDatabase = initialDatabase
+
     private enum class AccessMode {
         OPERATION,
         MAINTENANCE
     }
 
-    private class Waiter(
-        val mode: AccessMode
-    ) {
+    private class Waiter(val mode: AccessMode) {
         val ready = CompletableDeferred<Unit>()
         var granted = false
     }
@@ -71,7 +53,8 @@ class DatabaseOperationCoordinator(
     ): T {
         acquire(AccessMode.OPERATION)
 
-        val session = DatabaseSession(source)
+        val session = DatabaseSession { source }
+
         try {
             return block(session)
         } finally {
@@ -85,12 +68,33 @@ class DatabaseOperationCoordinator(
     ): T {
         acquire(AccessMode.MAINTENANCE)
 
-        val session = DatabaseSession(source)
+        val session = DatabaseSession { source }
+
         try {
             return block(session)
         } finally {
             session.invalidate()
             release(AccessMode.MAINTENANCE)
+        }
+    }
+
+    internal suspend fun replaceDatabase(
+        newDatabase: AppDatabase
+    ) {
+        stateMutex.withLock {
+            check(maintenanceActive) {
+                "A substituição exige manutenção exclusiva."
+            }
+
+            check(activeOperations == 0) {
+                "Ainda existem operações normais ativas."
+            }
+
+            check(source !== newDatabase) {
+                "A nova base de dados já é a instância ativa."
+            }
+
+            source = newDatabase
         }
     }
 
@@ -107,18 +111,11 @@ class DatabaseOperationCoordinator(
             }
         }
 
-        if (waiter == null) {
-            return
-        }
+        if (waiter == null) return
 
         try {
             waiter.ready.await()
         } catch (cancelled: CancellationException) {
-            /*
-             * A limpeza não pode ser cancelada: se o pedido já tiver
-             * recebido acesso, temos de devolver esse acesso; caso
-             * contrário, temos de o retirar da fila.
-             */
             withContext(NonCancellable) {
                 stateMutex.withLock {
                     if (waiter.granted) {
@@ -126,19 +123,15 @@ class DatabaseOperationCoordinator(
                     } else {
                         waiters.remove(waiter)
                     }
-
                     drainQueue()
                 }
             }
-
             throw cancelled
         }
     }
 
     private fun canGrantImmediately(mode: AccessMode): Boolean {
-        if (maintenanceActive) {
-            return false
-        }
+        if (maintenanceActive) return false
 
         return when (mode) {
             AccessMode.OPERATION -> true
@@ -153,20 +146,10 @@ class DatabaseOperationCoordinator(
         }
     }
 
-    /**
-     * Deve ser chamado apenas enquanto stateMutex está adquirido.
-     */
     private fun drainQueue() {
-        if (maintenanceActive || waiters.isEmpty()) {
-            return
-        }
+        if (maintenanceActive || waiters.isEmpty()) return
 
         if (activeOperations > 0) {
-            /*
-             * Operações normais já ativas podem receber outras
-             * operações normais que estejam antes da próxima
-             * manutenção na fila.
-             */
             while (
                 waiters.isNotEmpty() &&
                 waiters.first().mode == AccessMode.OPERATION
@@ -182,11 +165,6 @@ class DatabaseOperationCoordinator(
             }
 
             AccessMode.OPERATION -> {
-                /*
-                 * Concede o grupo consecutivo de operações normais.
-                 * Uma manutenção posterior continua a bloquear
-                 * qualquer operação normal que venha depois dela.
-                 */
                 while (
                     waiters.isNotEmpty() &&
                     waiters.first().mode == AccessMode.OPERATION
@@ -197,9 +175,6 @@ class DatabaseOperationCoordinator(
         }
     }
 
-    /**
-     * Deve ser chamado apenas enquanto stateMutex está adquirido.
-     */
     private fun grantWaiter(waiter: Waiter) {
         when (waiter.mode) {
             AccessMode.OPERATION -> activeOperations++
@@ -219,9 +194,6 @@ class DatabaseOperationCoordinator(
         }
     }
 
-    /**
-     * Deve ser chamado apenas enquanto stateMutex está adquirido.
-     */
     private fun releaseGrantedAccess(mode: AccessMode) {
         when (mode) {
             AccessMode.OPERATION -> {

@@ -208,16 +208,64 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
+        private fun buildDatabase(context: Context): AppDatabase {
+            return Room.databaseBuilder(
+                context.applicationContext,
+                AppDatabase::class.java,
+                "lumiere.db"
+            )
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7
+                )
+                .build()
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    AppDatabase::class.java,
-                    "lumiere.db"
-                )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
-                    .build()
-                    .also { INSTANCE = it }
+                INSTANCE ?: buildDatabase(context).also {
+                    INSTANCE = it
+                }
+            }
+        }
+
+        @Synchronized
+        internal fun createReplacement(
+            context: Context,
+            expected: AppDatabase
+        ): AppDatabase {
+            check(INSTANCE === expected) {
+                "A instância ativa da base de dados foi alterada."
+            }
+
+            val replacement = buildDatabase(context)
+
+            try {
+                replacement.openHelper.writableDatabase
+                return replacement
+            } catch (failure: Throwable) {
+                replacement.close()
+                throw failure
+            }
+        }
+
+        @Synchronized
+        internal fun installReplacement(
+            expected: AppDatabase,
+            replacement: AppDatabase
+        ) {
+            check(INSTANCE === expected) {
+                "A instância anterior deixou de ser a instância ativa."
+            }
+
+            INSTANCE = replacement
+
+            runCatching {
+                expected.close()
             }
         }
     }
