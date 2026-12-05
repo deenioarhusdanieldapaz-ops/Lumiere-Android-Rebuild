@@ -122,7 +122,7 @@ class DatabaseBackupManagerInstrumentedTest {
     }
 
     @Test
-    fun invalidRestoreIsRejectedAndActiveDatabaseRemainsAvailable() =
+    fun invalidRestoreIsRejectedAndActiveDatabaseRemainsAvailable(): Unit =
         runBlocking {
             val invalidFile = temporaryFile("invalid-restore")
 
