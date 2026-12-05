@@ -401,7 +401,7 @@ class RecoveryCoordinatorInstrumentedTest {
 
 
     @Test
-    fun exclusiveMaintenanceWaitsForRecoveryHandlerToFinish() = runBlocking {
+    fun exclusiveMaintenanceWaitsForRecoveryHandlerToFinish(): Unit = runBlocking {
         seedAttempt()
 
         val operationCoordinator = DatabaseOperationCoordinator(db)
@@ -450,7 +450,7 @@ class RecoveryCoordinatorInstrumentedTest {
     }
 
     @Test
-    fun cancelledRecoveryReleasesAccessForExclusiveMaintenance() = runBlocking {
+    fun cancelledRecoveryReleasesAccessForExclusiveMaintenance(): Unit = runBlocking {
         seedAttempt()
 
         val operationCoordinator = DatabaseOperationCoordinator(db)
