@@ -1,12 +1,15 @@
 package app.lumiere.lifemanager
 
+import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -16,6 +19,7 @@ import org.junit.runner.RunWith
 class DatabaseBackupManagerInstrumentedTest {
 
     private lateinit var backupManager: DatabaseBackupManager
+    private lateinit var lifecycleManager: DatabaseLifecycleManager
     private lateinit var cacheDirectory: File
 
     @Before
@@ -26,6 +30,7 @@ class DatabaseBackupManagerInstrumentedTest {
         val application = context.applicationContext as LumiereApplication
 
         backupManager = application.databaseBackupManager
+        lifecycleManager = application.databaseLifecycleManager
         cacheDirectory = context.cacheDir
     }
 
@@ -33,47 +38,169 @@ class DatabaseBackupManagerInstrumentedTest {
     fun createBackupProducesValidDatabaseAndChecksum() = runBlocking {
         val result = backupManager.createBackup()
 
-        assertTrue("O ficheiro de backup não foi criado.", result.file.isFile)
-        assertTrue("O backup está vazio.", result.sizeBytes > 0L)
-        assertEquals(
-            "O tamanho indicado não corresponde ao ficheiro.",
-            result.file.length(),
-            result.sizeBytes
-        )
-        assertTrue(
-            "O SHA-256 não tem o formato esperado.",
-            result.sha256.matches(Regex("[0-9a-f]{64}"))
-        )
+        try {
+            assertTrue("O ficheiro de backup não foi criado.", result.file.isFile)
+            assertTrue("O backup está vazio.", result.sizeBytes > 0L)
 
-        backupManager.validateBackup(result.file)
+            assertEquals(
+                "O tamanho indicado não corresponde ao ficheiro.",
+                result.file.length(),
+                result.sizeBytes
+            )
+
+            assertTrue(
+                "O SHA-256 não tem o formato esperado.",
+                result.sha256.matches(Regex("[0-9a-f]{64}"))
+            )
+
+            assertEquals(
+                "O SHA-256 calculado não corresponde ao ficheiro.",
+                calculateSha256(result.file),
+                result.sha256
+            )
+
+            backupManager.validateBackup(result.file)
+        } finally {
+            result.file.delete()
+        }
     }
 
     @Test
     fun invalidFileIsRejectedAsBackup() = runBlocking {
-        val invalidFile = File(
-            cacheDirectory,
-            "invalid-backup-${System.nanoTime()}.db"
-        )
+        val invalidFile = temporaryFile("invalid-backup")
 
         try {
             invalidFile.writeText("Isto não é uma base de dados SQLite.")
 
-            var rejected = false
-
-            try {
-                backupManager.validateBackup(invalidFile)
-            } catch (_: IOException) {
-                rejected = true
-            } catch (_: SQLiteException) {
-                rejected = true
-            }
-
-            assertTrue(
-                "O gestor aceitou incorretamente um ficheiro inválido.",
-                rejected
-            )
+            assertBackupRejected(invalidFile)
         } finally {
             invalidFile.delete()
+        }
+    }
+
+    @Test
+    fun missingBackupFileIsRejected() = runBlocking {
+        val missingFile = temporaryFile("missing-backup")
+
+        assertTrue(
+            "O ficheiro de teste deveria estar ausente.",
+            !missingFile.exists()
+        )
+
+        assertBackupRejected(missingFile)
+    }
+
+    @Test
+    fun emptyBackupFileIsRejected() = runBlocking {
+        val emptyFile = temporaryFile("empty-backup")
+
+        try {
+            emptyFile.writeBytes(byteArrayOf())
+
+            assertBackupRejected(emptyFile)
+        } finally {
+            emptyFile.delete()
+        }
+    }
+
+    @Test
+    fun incompatibleDatabaseVersionIsRejected() = runBlocking {
+        val wrongVersionFile = temporaryFile("wrong-version")
+
+        try {
+            SQLiteDatabase.openOrCreateDatabase(
+                wrongVersionFile.absolutePath,
+                null
+            ).use { database ->
+                database.execSQL("PRAGMA user_version = 6")
+            }
+
+            assertBackupRejected(wrongVersionFile)
+        } finally {
+            wrongVersionFile.delete()
+        }
+    }
+
+    @Test
+    fun invalidRestoreIsRejectedAndActiveDatabaseRemainsAvailable() =
+        runBlocking {
+            val invalidFile = temporaryFile("invalid-restore")
+
+            try {
+                val originalDatabase = lifecycleManager.withOperation {
+                    it.database
+                }
+
+                invalidFile.writeText("Ficheiro inválido para restauro.")
+
+                var rejected = false
+
+                try {
+                    backupManager.restoreBackup(invalidFile)
+                } catch (_: IOException) {
+                    rejected = true
+                } catch (_: SQLiteException) {
+                    rejected = true
+                }
+
+                assertTrue(
+                    "O restauro aceitou incorretamente um ficheiro inválido.",
+                    rejected
+                )
+
+                lifecycleManager.withOperation { session ->
+                    assertSame(
+                        "A instância ativa da base de dados foi alterada.",
+                        originalDatabase,
+                        session.database
+                    )
+
+                    session.database.openHelper.writableDatabase
+                }
+            } finally {
+                invalidFile.delete()
+            }
+        }
+
+    private suspend fun assertBackupRejected(file: File) {
+        var rejected = false
+
+        try {
+            backupManager.validateBackup(file)
+        } catch (_: IOException) {
+            rejected = true
+        } catch (_: SQLiteException) {
+            rejected = true
+        }
+
+        assertTrue(
+            "O gestor aceitou incorretamente o ficheiro: ${file.name}",
+            rejected
+        )
+    }
+
+    private fun temporaryFile(prefix: String): File {
+        return File(
+            cacheDirectory,
+            "$prefix-${System.nanoTime()}.db"
+        )
+    }
+
+    private fun calculateSha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(8192)
+
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+
+        return digest.digest().joinToString("") {
+            "%02x".format(it)
         }
     }
 }
