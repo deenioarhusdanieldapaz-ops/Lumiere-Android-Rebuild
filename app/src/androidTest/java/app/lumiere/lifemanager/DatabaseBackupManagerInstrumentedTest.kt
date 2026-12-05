@@ -1,12 +1,12 @@
 package app.lumiere.lifemanager
 
+import android.database.sqlite.SQLiteException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -63,6 +63,8 @@ class DatabaseBackupManagerInstrumentedTest {
             try {
                 backupManager.validateBackup(invalidFile)
             } catch (_: IOException) {
+                rejected = true
+            } catch (_: SQLiteException) {
                 rejected = true
             }
 
