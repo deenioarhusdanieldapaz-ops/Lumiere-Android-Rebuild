@@ -5,7 +5,13 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.lumiere.lifemanager.AppDatabase
+import app.lumiere.lifemanager.DatabaseOperationCoordinator
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.async
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -391,6 +397,129 @@ class RecoveryCoordinatorInstrumentedTest {
 
         assertEquals(RecoveryDecision.FAIL, result.first)
         assertEquals(false, result.second?.allowed)
+    }
+
+
+    @Test
+    fun exclusiveMaintenanceWaitsForRecoveryHandlerToFinish() = runBlocking {
+        seedAttempt()
+
+        val operationCoordinator = DatabaseOperationCoordinator(db)
+        val handlerEntered = CompletableDeferred<Unit>()
+        val releaseHandler = CompletableDeferred<Unit>()
+
+        val recoveryCoordinator = RecoveryCoordinator(
+            handlers = listOf(
+                BlockingRecoveryHandler(handlerEntered, releaseHandler)
+            ),
+            operationCoordinator = operationCoordinator
+        )
+
+        val recovery = async(start = CoroutineStart.UNDISPATCHED) {
+            recoveryCoordinator.recover("execution-recovery", 100L)
+        }
+
+        withTimeout(5_000L) {
+            handlerEntered.await()
+        }
+
+        val maintenanceEntered = CompletableDeferred<Unit>()
+
+        val maintenance = async(start = CoroutineStart.UNDISPATCHED) {
+            operationCoordinator.withExclusiveMaintenance {
+                maintenanceEntered.complete(Unit)
+            }
+        }
+
+        assertFalse(
+            "A manutenção não deve começar enquanto a recuperação está ativa.",
+            maintenanceEntered.isCompleted
+        )
+
+        releaseHandler.complete(Unit)
+
+        assertEquals(
+            RecoveryStatus.COMPLETED,
+            withTimeout(5_000L) { recovery.await() }.status
+        )
+
+        withTimeout(5_000L) {
+            maintenanceEntered.await()
+        }
+        maintenance.await()
+    }
+
+    @Test
+    fun cancelledRecoveryReleasesAccessForExclusiveMaintenance() = runBlocking {
+        seedAttempt()
+
+        val operationCoordinator = DatabaseOperationCoordinator(db)
+        val handlerEntered = CompletableDeferred<Unit>()
+        val releaseHandler = CompletableDeferred<Unit>()
+
+        val recoveryCoordinator = RecoveryCoordinator(
+            handlers = listOf(
+                BlockingRecoveryHandler(handlerEntered, releaseHandler)
+            ),
+            operationCoordinator = operationCoordinator
+        )
+
+        val recovery = async(start = CoroutineStart.UNDISPATCHED) {
+            recoveryCoordinator.recover("execution-recovery", 100L)
+        }
+
+        withTimeout(5_000L) {
+            handlerEntered.await()
+        }
+
+        recovery.cancelAndJoin()
+        assertTrue("A recuperação deveria estar cancelada.", recovery.isCancelled)
+
+        val maintenanceEntered = CompletableDeferred<Unit>()
+
+        val maintenance = async(start = CoroutineStart.UNDISPATCHED) {
+            operationCoordinator.withExclusiveMaintenance {
+                maintenanceEntered.complete(Unit)
+            }
+        }
+
+        withTimeout(5_000L) {
+            maintenanceEntered.await()
+        }
+        maintenance.await()
+    }
+
+    private class BlockingRecoveryHandler(
+        private val entered: CompletableDeferred<Unit>,
+        private val release: CompletableDeferred<Unit>
+    ) : RecoveryHandler {
+
+        override val key: String = "test.action.recovery"
+
+        override suspend fun inspect(
+            attempt: ExecutionAttemptEntity
+        ): RecoveryInspection {
+            entered.complete(Unit)
+            release.await()
+            return RecoveryInspection(
+                result = EffectInspection.APPLIED,
+                resultPayload = "recovered-after-coordination"
+            )
+        }
+
+        override suspend fun retry(
+            attempt: ExecutionAttemptEntity
+        ): RecoveryInspection = inspect(attempt)
+
+        override suspend fun reconcile(
+            attempt: ExecutionAttemptEntity,
+            inspection: RecoveryInspection
+        ): RecoveryInspection = RecoveryInspection(EffectInspection.UNKNOWN)
+
+        override suspend fun compensate(
+            attempt: ExecutionAttemptEntity,
+            inspection: RecoveryInspection
+        ): RecoveryInspection = RecoveryInspection(EffectInspection.UNKNOWN)
     }
 
     private class FakeRecoveryHandler(

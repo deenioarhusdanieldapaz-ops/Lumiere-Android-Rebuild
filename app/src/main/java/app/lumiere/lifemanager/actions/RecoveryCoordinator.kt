@@ -2,21 +2,44 @@ package app.lumiere.lifemanager.actions
 
 import androidx.room.withTransaction
 import app.lumiere.lifemanager.AppDatabase
+import app.lumiere.lifemanager.DatabaseLifecycleManager
+import app.lumiere.lifemanager.DatabaseOperationCoordinator
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 class RecoveryCoordinator(
-    private val database: AppDatabase,
+    database: AppDatabase? = null,
     handlers: Collection<RecoveryHandler>,
     private val policy: RecoveryPolicy = RecoveryPolicy(),
-    private val leaseDurationMillis: Long = 300_000L
+    private val leaseDurationMillis: Long = 300_000L,
+    lifecycleManager: DatabaseLifecycleManager? = null,
+    operationCoordinator: DatabaseOperationCoordinator? = null
 ) {
+    private val coordinator by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        operationCoordinator
+            ?: lifecycleManager?.coordinator()
+            ?: DatabaseOperationCoordinator(
+                requireNotNull(database) {
+                    "É necessário indicar uma origem para a base de dados."
+                }
+            )
+    }
+
     private val handlersByKey = handlers.associateBy { it.key }
     private val mutex = Mutex()
 
     init {
+        require(
+            listOf(
+                database != null,
+                lifecycleManager != null,
+                operationCoordinator != null
+            ).count { it } == 1
+        ) {
+            "Indica exatamente uma origem: database, lifecycleManager ou operationCoordinator."
+        }
         require(handlersByKey.size == handlers.size) {
             "Existem recoveryHandlerKey duplicados."
         }
@@ -29,6 +52,14 @@ class RecoveryCoordinator(
     }
 
     suspend fun recover(
+        executionId: String,
+        nowEpochMillis: Long
+    ): RecoveryResult = coordinator.withOperation { session ->
+        recoverWithinSession(session.database, executionId, nowEpochMillis)
+    }
+
+    private suspend fun recoverWithinSession(
+        database: AppDatabase,
         executionId: String,
         nowEpochMillis: Long
     ): RecoveryResult = mutex.withLock {
@@ -120,6 +151,7 @@ class RecoveryCoordinator(
 
         val handler = handlersByKey[claimed.recoveryHandlerKey]
             ?: return@withLock persistStatus(
+                database,
                 claimed,
                 RecoveryStatus.MANUAL_INTERVENTION,
                 RecoveryDecision.MANUAL_INTERVENTION,
@@ -169,6 +201,7 @@ class RecoveryCoordinator(
 
             return@withLock if (compensation.compensationCompleted) {
                 finishAsFailure(
+                    database,
                     claimed,
                     RecoveryStatus.COMPENSATED,
                     nowEpochMillis,
@@ -177,6 +210,7 @@ class RecoveryCoordinator(
                 )
             } else {
                 finishAsFailure(
+                    database,
                     claimed,
                     RecoveryStatus.COMPENSATION_FAILED,
                     nowEpochMillis,
@@ -198,6 +232,7 @@ class RecoveryCoordinator(
                 val payload = inspection.resultPayload
                 if (payload.isNullOrBlank()) {
                     persistStatus(
+                        database,
                         claimed,
                         RecoveryStatus.MANUAL_INTERVENTION,
                         RecoveryDecision.MANUAL_INTERVENTION,
@@ -206,11 +241,12 @@ class RecoveryCoordinator(
                         inspection.checkpoint
                     )
                 } else {
-                    complete(claimed, payload, nowEpochMillis)
+                    complete(database, claimed, payload, nowEpochMillis)
                 }
             }
 
             RecoveryDecision.RETRY -> persistStatus(
+                database,
                 claimed,
                 RecoveryStatus.RETRY_WAIT,
                 RecoveryDecision.RETRY,
@@ -221,6 +257,7 @@ class RecoveryCoordinator(
             )
 
             RecoveryDecision.MANUAL_INTERVENTION -> persistStatus(
+                database,
                 claimed,
                 RecoveryStatus.MANUAL_INTERVENTION,
                 decision,
@@ -230,6 +267,7 @@ class RecoveryCoordinator(
             )
 
             RecoveryDecision.FAIL -> finishAsFailure(
+                database,
                 claimed,
                 RecoveryStatus.FAILED,
                 nowEpochMillis,
@@ -240,6 +278,7 @@ class RecoveryCoordinator(
             RecoveryDecision.RECONCILE,
             RecoveryDecision.COMPENSATE,
             RecoveryDecision.WAIT -> persistStatus(
+                database,
                 claimed,
                 RecoveryStatus.NEEDS_RECONCILIATION,
                 decision,
@@ -251,6 +290,7 @@ class RecoveryCoordinator(
     }
 
     private suspend fun complete(
+        database: AppDatabase,
         attempt: ExecutionAttemptEntity,
         payload: String,
         now: Long
@@ -359,6 +399,7 @@ class RecoveryCoordinator(
     }
 
     private suspend fun finishAsFailure(
+        database: AppDatabase,
         attempt: ExecutionAttemptEntity,
         status: RecoveryStatus,
         now: Long,
@@ -438,6 +479,7 @@ class RecoveryCoordinator(
     }
 
     private suspend fun persistStatus(
+        database: AppDatabase,
         attempt: ExecutionAttemptEntity,
         status: RecoveryStatus,
         decision: RecoveryDecision,

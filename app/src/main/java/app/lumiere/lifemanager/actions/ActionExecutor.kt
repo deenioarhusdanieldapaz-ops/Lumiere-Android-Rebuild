@@ -1,37 +1,75 @@
 package app.lumiere.lifemanager.actions
 
 import app.lumiere.lifemanager.AppDatabase
+import app.lumiere.lifemanager.DatabaseLifecycleManager
+import app.lumiere.lifemanager.DatabaseOperationCoordinator
 
-class ActionExecutor(
-    private val database: AppDatabase,
-    private val approvalRepository: ApprovalRepository =
-        ApprovalRepository(database)
+/**
+ * Executa uma operação completa sob uma única sessão coordenada.
+ *
+ * Em produção, utiliza o coordenador central da aplicação.
+ * Em testes, permite uma base de dados isolada e um repositório
+ * de aprovação personalizado.
+ */
+class ActionExecutor private constructor(
+    private val coordinator: DatabaseOperationCoordinator,
+    private val approvalRepositoryFactory: (AppDatabase) -> ApprovalRepository
 ) {
-    private val executionRepository =
-        ExecutionRepository(database.executionRecordDao())
 
-    private val idempotencyManager =
-        IdempotencyManager(executionRepository)
+    /**
+     * Mantém compatibilidade com o construtor original.
+     */
+    constructor(
+        database: AppDatabase,
+        approvalRepository: ApprovalRepository = ApprovalRepository(database)
+    ) : this(
+        DatabaseOperationCoordinator(database),
+        { approvalRepository }
+    )
 
-    private val transactionManager =
-        ExecutionTransactionManager(database, executionRepository)
-
-    private val attempts get() = database.executionAttemptDao()
+    /**
+     * Construtor de produção: reutiliza o coordenador central.
+     */
+    constructor(
+        lifecycleManager: DatabaseLifecycleManager
+    ) : this(
+        lifecycleManager.coordinator(),
+        { database -> ApprovalRepository(database) }
+    )
 
     suspend fun execute(
         request: ExecutionRequest,
         persistEffect: suspend (AppDatabase) -> String
-    ): ExecutionResult {
+    ): ExecutionResult = coordinator.withOperation { session ->
+
+        val database = session.database
+
         ExecutionValidator.validate(request)
 
         val actionId = request.revalidation.actionId
+
+        val executionRepository =
+            ExecutionRepository(database.executionRecordDao())
+
+        val idempotencyManager =
+            IdempotencyManager(executionRepository)
+
+        val approvalRepository =
+            approvalRepositoryFactory(database)
+
+        val transactionManager =
+            ExecutionTransactionManager(database, executionRepository)
+
+        val attempts = database.executionAttemptDao()
 
         val previous = idempotencyManager.findPrevious(
             request.idempotencyKey
         )
 
         if (previous != null) {
-            return if (idempotencyManager.matchesAction(previous, actionId)) {
+            return@withOperation if (
+                idempotencyManager.matchesAction(previous, actionId)
+            ) {
                 ExecutionResult(
                     ExecutionStatus.ALREADY_EXECUTED,
                     actionId,
@@ -39,11 +77,16 @@ class ActionExecutor(
                     previous.resultPayload
                 )
             } else {
-                ExecutionResult(ExecutionStatus.KEY_CONFLICT, actionId)
+                ExecutionResult(
+                    ExecutionStatus.KEY_CONFLICT,
+                    actionId
+                )
             }
         }
 
-        val byKey = attempts.getByIdempotencyKey(request.idempotencyKey)
+        val byKey = attempts.getByIdempotencyKey(
+            request.idempotencyKey
+        )
         val byId = attempts.getByExecutionId(request.executionId)
         val existing = byKey ?: byId
 
@@ -56,14 +99,17 @@ class ActionExecutor(
                 existing.correlationId == request.correlationId &&
                 existing.recoveryHandlerKey == request.recoveryHandlerKey
 
-            return if (sameRequest) {
+            return@withOperation if (sameRequest) {
                 ExecutionResult(
                     ExecutionStatus.IN_PROGRESS,
                     actionId,
                     existing.executionId
                 )
             } else {
-                ExecutionResult(ExecutionStatus.KEY_CONFLICT, actionId)
+                ExecutionResult(
+                    ExecutionStatus.KEY_CONFLICT,
+                    actionId
+                )
             }
         }
 
@@ -75,10 +121,11 @@ class ActionExecutor(
                     request.idempotencyKey
                 )
 
-                if (completed != null &&
+                if (
+                    completed != null &&
                     idempotencyManager.matchesAction(completed, actionId)
                 ) {
-                    return ExecutionResult(
+                    return@withOperation ExecutionResult(
                         ExecutionStatus.ALREADY_EXECUTED,
                         actionId,
                         completed.executionId,
@@ -86,29 +133,35 @@ class ActionExecutor(
                     )
                 }
 
-                val reservedByKey =
-                    attempts.getByIdempotencyKey(request.idempotencyKey)
-                val reservedById =
-                    attempts.getByExecutionId(request.executionId)
+                val reservedByKey = attempts.getByIdempotencyKey(
+                    request.idempotencyKey
+                )
+                val reservedById = attempts.getByExecutionId(
+                    request.executionId
+                )
                 val existingAttempt = reservedByKey ?: reservedById
 
                 if (existingAttempt != null) {
                     val sameRequest =
                         existingAttempt.executionId == request.executionId &&
                         existingAttempt.actionId == actionId &&
-                        existingAttempt.approvalId == request.revalidation.approvalId &&
-                        existingAttempt.idempotencyKey == request.idempotencyKey &&
-                        existingAttempt.correlationId == request.correlationId &&
-                        existingAttempt.recoveryHandlerKey == request.recoveryHandlerKey
+                        existingAttempt.approvalId ==
+                            request.revalidation.approvalId &&
+                        existingAttempt.idempotencyKey ==
+                            request.idempotencyKey &&
+                        existingAttempt.correlationId ==
+                            request.correlationId &&
+                        existingAttempt.recoveryHandlerKey ==
+                            request.recoveryHandlerKey
 
                     if (!sameRequest) {
-                        return ExecutionResult(
+                        return@withOperation ExecutionResult(
                             ExecutionStatus.KEY_CONFLICT,
                             actionId
                         )
                     }
 
-                    return ExecutionResult(
+                    return@withOperation ExecutionResult(
                         ExecutionStatus.IN_PROGRESS,
                         actionId,
                         existingAttempt.executionId,
@@ -116,20 +169,20 @@ class ActionExecutor(
                     )
                 }
 
-                return ExecutionResult(
+                return@withOperation ExecutionResult(
                     ExecutionStatus.IN_PROGRESS,
                     actionId,
                     approvalResult = reservation
                 )
             }
 
-            return ExecutionResult(
+            return@withOperation ExecutionResult(
                 ExecutionStatus.REJECTED,
                 actionId,
                 approvalResult = reservation
             )
         }
 
-        return transactionManager.execute(request, persistEffect)
+        transactionManager.execute(request, persistEffect)
     }
 }
