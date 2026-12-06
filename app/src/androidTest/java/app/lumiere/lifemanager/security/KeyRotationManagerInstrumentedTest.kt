@@ -5,13 +5,20 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.lumiere.lifemanager.AppDatabase
+import app.lumiere.lifemanager.LumiereApplication
 import java.security.KeyStore
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -208,4 +215,90 @@ class KeyRotationManagerInstrumentedTest {
         assertEquals(0, completed.processedEnvelopeCount)
         assertEquals(0, dao.countActiveKeysForVersion(1))
     }
+
+    @Test
+    fun createDataKeyWaitsForMaintenanceAndUsesActiveSessionDao(): Unit = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val application = context.applicationContext as LumiereApplication
+        val lifecycleManager = application.databaseLifecycleManager
+
+        // Lê a versão real da base ativa, sem alterar os seus dados.
+        val expectedActiveVersion = lifecycleManager.withOperation { session ->
+            session.database.securityKeyDao()
+                .getLatestCompletedTargetVersion() ?: 1
+        }
+
+        val fallbackVersion = expectedActiveVersion + 1
+        check(fallbackVersion > expectedActiveVersion) {
+            "Não foi possível criar uma versão de teste distinta."
+        }
+
+        // Este registo existe apenas na base de dados em memória do teste.
+        dao.insertRotation(
+            KeyRotationEntity(
+                operationId = UUID.randomUUID().toString(),
+                sourceVersion = expectedActiveVersion,
+                targetVersion = fallbackVersion,
+                status = "COMPLETED",
+                totalEnvelopeCount = 0,
+                processedEnvelopeCount = 0,
+                startedAtEpochMillis = 1L,
+                updatedAtEpochMillis = 1L
+            )
+        )
+
+        // Prefixo separado, sem criar qualquer chave mestra.
+        val isolatedKeyManagement = KeyManagement("$aliasPrefix.session")
+        val sessionManager = KeyRotationManager(
+            dao = dao,
+            keyManagement = isolatedKeyManagement,
+            lifecycleManager = lifecycleManager
+        )
+
+        val maintenanceEntered = CompletableDeferred<Unit>()
+        val releaseMaintenance = CompletableDeferred<Unit>()
+
+        val maintenance = async(start = CoroutineStart.UNDISPATCHED) {
+            lifecycleManager.withExclusiveMaintenance {
+                maintenanceEntered.complete(Unit)
+                releaseMaintenance.await()
+            }
+        }
+
+        withTimeout(5_000L) {
+            maintenanceEntered.await()
+        }
+
+        val creation = async(start = CoroutineStart.UNDISPATCHED) {
+            sessionManager.createDataKey("TEST_ACTIVE_SESSION")
+        }
+
+        try {
+            assertFalse(
+                "A criação deveria aguardar a manutenção exclusiva.",
+                creation.isCompleted
+            )
+        } finally {
+            releaseMaintenance.complete(Unit)
+        }
+
+        maintenance.await()
+
+        val failure = try {
+            withTimeout(5_000L) {
+                creation.await()
+            }
+            null
+        } catch (error: IllegalStateException) {
+            error
+        }
+
+        assertTrue(
+            "O DAO utilizado não corresponde à sessão ativa. " +
+                "Esperava-se a versão $expectedActiveVersion, " +
+                "mas o resultado foi: ${failure?.message}",
+            failure?.message?.contains("versão $expectedActiveVersion") == true
+        )
+    }
+
 }

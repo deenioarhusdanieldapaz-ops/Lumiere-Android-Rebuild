@@ -6,7 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
+import java.security.MessageDigest\nimport java.util.UUID
 
 data class DatabaseBackupResult(
     val file: File,
@@ -27,23 +27,46 @@ class DatabaseBackupManager(
         get() = applicationContext.getDatabasePath("lumiere.db")
 
     suspend fun createBackup(): DatabaseBackupResult {
+        return createBackup(UUID.randomUUID().toString())
+    }
+
+    /**
+     * Cria ou recupera o backup associado a um identificador estável.
+     * Uma repetição da mesma execução não cria um segundo backup.
+     */
+    suspend fun createBackup(operationId: String): DatabaseBackupResult {
+        require(operationId.matches(Regex("[A-Za-z0-9_-]{1,128}"))) {
+            "Identificador de backup inválido."
+        }
+
         return lifecycleManager.withExclusiveMaintenance { session ->
             withContext(Dispatchers.IO) {
-                createBackupLocked(session)
+                val finalFile = File(backupDirectory, "lumiere-$operationId.db")
+
+                if (finalFile.isFile) {
+                    validateDatabaseFile(finalFile)
+                    return@withContext DatabaseBackupResult(
+                        file = finalFile,
+                        sizeBytes = finalFile.length(),
+                        sha256 = calculateSha256(finalFile)
+                    )
+                }
+
+                createBackupLocked(session, operationId)
             }
         }
     }
 
     private suspend fun createBackupLocked(
-        session: DatabaseSession
+        session: DatabaseSession,
+        operationId: String
     ): DatabaseBackupResult {
         if (!backupDirectory.exists() && !backupDirectory.mkdirs()) {
             throw IOException("Não foi possível criar a pasta de backups.")
         }
 
-        val unique = "${System.currentTimeMillis()}-${System.nanoTime()}"
-        val temporaryFile = File(backupDirectory, "lumiere-$unique.tmp")
-        val finalFile = File(backupDirectory, "lumiere-$unique.db")
+        val temporaryFile = File(backupDirectory, "lumiere-$operationId.tmp")
+        val finalFile = File(backupDirectory, "lumiere-$operationId.db")
 
         val activeDatabase = session.database
         var databaseClosed = false
@@ -76,6 +99,25 @@ class DatabaseBackupManager(
             if (databaseClosed) {
                 lifecycleManager.reopenDatabase()
             }
+        }
+    }
+
+    suspend fun findBackup(operationId: String): DatabaseBackupResult? {
+        require(operationId.matches(Regex("[A-Za-z0-9_-]{1,128}"))) {
+            "Identificador de backup inválido."
+        }
+
+        return withContext(Dispatchers.IO) {
+            val file = File(backupDirectory, "lumiere-$operationId.db")
+            if (!file.isFile) return@withContext null
+
+            validateDatabaseFile(file)
+
+            DatabaseBackupResult(
+                file = file,
+                sizeBytes = file.length(),
+                sha256 = calculateSha256(file)
+            )
         }
     }
 

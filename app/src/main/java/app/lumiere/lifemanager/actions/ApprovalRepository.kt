@@ -2,8 +2,13 @@ package app.lumiere.lifemanager.actions
 
 import androidx.room.withTransaction
 import app.lumiere.lifemanager.AppDatabase
+import app.lumiere.lifemanager.DatabaseOperationCoordinator
 
-class ApprovalRepository(private val database: AppDatabase) {
+class ApprovalRepository(
+    private val database: AppDatabase,
+    private val coordinator: DatabaseOperationCoordinator =
+        DatabaseOperationCoordinator(database)
+) {
 
     private val approvals get() = database.actionApprovalDao()
     private val actions get() = database.actionStateDao()
@@ -16,7 +21,11 @@ class ApprovalRepository(private val database: AppDatabase) {
         purpose: String,
         now: Long,
         expiresAt: Long
-    ): ApprovalResult = database.withTransaction {
+    ): ApprovalResult = coordinator.withOperation { session ->
+            check(session.database === database) {
+                "O repositório não corresponde à base de dados da sessão."
+            }
+            database.withTransaction {
         require(approvalId.isNotBlank() && actionId.isNotBlank())
         require(purpose.isNotBlank() && actionVersion > 0L)
         require(dataRevision >= 0L && expiresAt > now)
@@ -54,9 +63,14 @@ class ApprovalRepository(private val database: AppDatabase) {
         )
         ApprovalResult.CREATED
     }
+    }
 
     suspend fun approve(id: String, now: Long): ApprovalResult =
-        database.withTransaction {
+        coordinator.withOperation { session ->
+            check(session.database === database) {
+                "O repositório não corresponde à base de dados da sessão."
+            }
+            database.withTransaction {
             val item = approvals.get(id)
                 ?: return@withTransaction ApprovalResult.NOT_FOUND
 
@@ -121,11 +135,16 @@ class ApprovalRepository(private val database: AppDatabase) {
 
             ApprovalResult.APPROVED
         }
+    }
 
     suspend fun reject(id: String): ApprovalResult =
         changePending(id, ApprovalStatus.REJECTED, ApprovalResult.REJECTED)
 
-    suspend fun revoke(id: String): ApprovalResult = database.withTransaction {
+    suspend fun revoke(id: String): ApprovalResult = coordinator.withOperation { session ->
+            check(session.database === database) {
+                "O repositório não corresponde à base de dados da sessão."
+            }
+            database.withTransaction {
         val item = approvals.get(id)
             ?: return@withTransaction ApprovalResult.NOT_FOUND
 
@@ -152,12 +171,17 @@ class ApprovalRepository(private val database: AppDatabase) {
             ApprovalResult.NOT_READY
         }
     }
+    }
 
     private suspend fun changePending(
         id: String,
         target: ApprovalStatus,
         result: ApprovalResult
-    ): ApprovalResult = database.withTransaction {
+    ): ApprovalResult = coordinator.withOperation { session ->
+            check(session.database === database) {
+                "O repositório não corresponde à base de dados da sessão."
+            }
+            database.withTransaction {
         val item = approvals.get(id)
             ?: return@withTransaction ApprovalResult.NOT_FOUND
 
@@ -181,16 +205,26 @@ class ApprovalRepository(private val database: AppDatabase) {
             ApprovalResult.NOT_PENDING
         }
     }
+    }
 
     suspend fun revalidate(
         request: RevalidationRequest
-    ): RevalidationResult = database.withTransaction {
+    ): RevalidationResult = coordinator.withOperation { session ->
+            check(session.database === database) {
+                "O repositório não corresponde à base de dados da sessão."
+            }
+            database.withTransaction {
         validate(request)
+    }
     }
 
     suspend fun reserveForExecution(
         request: ExecutionRequest
-    ): ApprovalResult = database.withTransaction {
+    ): ApprovalResult = coordinator.withOperation { session ->
+            check(session.database === database) {
+                "O repositório não corresponde à base de dados da sessão."
+            }
+            database.withTransaction {
         require(request.executionId.isNotBlank())
         require(request.idempotencyKey.isNotBlank())
         require(request.correlationId.isNotBlank())
@@ -281,6 +315,7 @@ class ApprovalRepository(private val database: AppDatabase) {
         )
 
         ApprovalResult.RESERVED
+    }
     }
 
     private suspend fun validate(

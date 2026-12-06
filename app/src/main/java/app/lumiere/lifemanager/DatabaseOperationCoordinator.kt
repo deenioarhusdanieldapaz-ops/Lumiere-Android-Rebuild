@@ -1,11 +1,14 @@
 package app.lumiere.lifemanager
 
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.AbstractCoroutineContextElement
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
 
 class DatabaseSession internal constructor(
     private val source: () -> AppDatabase
@@ -37,6 +40,13 @@ class DatabaseOperationCoordinator(
         MAINTENANCE
     }
 
+    private class SessionContext(
+        val coordinator: DatabaseOperationCoordinator,
+        val session: DatabaseSession
+    ) : AbstractCoroutineContextElement(Key) {
+        companion object Key : CoroutineContext.Key<SessionContext>
+    }
+
     private class Waiter(val mode: AccessMode) {
         val ready = CompletableDeferred<Unit>()
         var granted = false
@@ -51,12 +61,20 @@ class DatabaseOperationCoordinator(
     suspend fun <T> withOperation(
         block: suspend (DatabaseSession) -> T
     ): T {
+        val inherited = currentCoroutineContext()[SessionContext]
+
+        if (inherited?.coordinator === this) {
+            return block(inherited.session)
+        }
+
         acquire(AccessMode.OPERATION)
 
         val session = DatabaseSession { source }
 
         try {
-            return block(session)
+            return withContext(SessionContext(this, session)) {
+                block(session)
+            }
         } finally {
             session.invalidate()
             release(AccessMode.OPERATION)
@@ -66,12 +84,18 @@ class DatabaseOperationCoordinator(
     suspend fun <T> withExclusiveMaintenance(
         block: suspend (DatabaseSession) -> T
     ): T {
+        check(currentCoroutineContext()[SessionContext]?.coordinator !== this) {
+            "Não é permitido iniciar manutenção exclusiva dentro de uma sessão ativa."
+        }
+
         acquire(AccessMode.MAINTENANCE)
 
         val session = DatabaseSession { source }
 
         try {
-            return block(session)
+            return withContext(SessionContext(this, session)) {
+                block(session)
+            }
         } finally {
             session.invalidate()
             release(AccessMode.MAINTENANCE)
