@@ -1,6 +1,6 @@
 package app.lumiere.lifemanager
 
-import kotlinx.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable

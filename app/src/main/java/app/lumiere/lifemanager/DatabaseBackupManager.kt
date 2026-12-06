@@ -6,7 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest\nimport java.util.UUID
+import java.security.MessageDigest
+import java.util.UUID
 
 data class DatabaseBackupResult(
     val file: File,
