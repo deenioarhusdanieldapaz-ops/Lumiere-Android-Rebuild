@@ -8,7 +8,7 @@ enum class NotificationPriority {
 }
 
 enum class NotificationScheduleState {
-    SCHEDULED,
+    SCHEDULED, DELIVERING,
     DELIVERED,
     BLOCKED,
     CANCELLED,
@@ -37,4 +37,38 @@ data class EffectiveNotificationPreferences(
             "A antecedência não pode ser negativa."
         }
     }
+}
+
+/**
+ * Identificadores estáveis dos canais Android.
+ * Canais antigos não devem ser substituídos automaticamente.
+ */
+object NotificationChannelIds {
+    const val STABLE = "lumiere_notifications"
+}
+
+/**
+ * Códigos persistentes para explicar o estado BLOCKED.
+ */
+object NotificationBlockReasons {
+    const val SOURCE_VALIDATOR_UNAVAILABLE =
+        "SOURCE_VALIDATOR_UNAVAILABLE"
+
+    const val NOTIFICATION_PERMISSION_DENIED =
+        "NOTIFICATION_PERMISSION_DENIED"
+
+    const val NOTIFICATIONS_DISABLED =
+        "NOTIFICATIONS_DISABLED"
+
+    const val CHANNEL_BLOCKED =
+        "CHANNEL_BLOCKED"
+
+    const val CHANNEL_UNAVAILABLE =
+        "CHANNEL_UNAVAILABLE"
+
+    const val CHANNEL_ASSOCIATION_UNKNOWN =
+        "CHANNEL_ASSOCIATION_UNKNOWN"
+
+    const val POLICY_DISABLED =
+        "POLICY_DISABLED"
 }

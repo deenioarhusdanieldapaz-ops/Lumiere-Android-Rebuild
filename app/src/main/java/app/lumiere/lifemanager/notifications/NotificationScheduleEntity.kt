@@ -26,10 +26,17 @@ data class NotificationScheduleEntity(
     val priority: NotificationPriority,
     val privacyLevel: NotificationPrivacyLevel,
 
+    // Canal Android associado a este agendamento.
+    // null significa associação ainda não determinada.
+    val channelId: String? = null,
+
     val scheduledAtEpochMillis: Long,
     val advanceNoticeMinutes: Int,
 
     val state: NotificationScheduleState,
+
+    // Código identificável do motivo de bloqueio.
+    val blockReason: String? = null,
 
     // Conteúdo L3 não deve ser guardado neste registo.
     val publicTitle: String? = null,
@@ -44,6 +51,8 @@ data class NotificationScheduleEntity(
         require(sourceModuleId.isNotBlank())
         require(sourceRecordId.isNotBlank())
         require(notificationType.isNotBlank())
+        require(channelId == null || channelId.isNotBlank())
+        require(blockReason == null || blockReason.isNotBlank())
         require(advanceNoticeMinutes >= 0)
         require(scheduledAtEpochMillis >= 0)
         require(createdAtEpochMillis >= 0)

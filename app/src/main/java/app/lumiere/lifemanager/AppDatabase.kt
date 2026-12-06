@@ -38,7 +38,7 @@ import app.lumiere.lifemanager.security.SecurityKeyEntity
         NotificationPreferencesEntity::class,
         NotificationScheduleEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 @TypeConverters(NotificationRoomConverters::class)
@@ -216,6 +216,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE notification_schedules " +
+                    "ADD COLUMN channelId TEXT"
+                )
+                db.execSQL(
+                    "ALTER TABLE notification_schedules " +
+                    "ADD COLUMN blockReason TEXT"
+                )
+            }
+        }
+
+
         internal val MIGRATION_7_8 = object : Migration(7, 8) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL(
@@ -285,6 +299,34 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
+        private val INITIAL_DATA_CALLBACK =
+            object : RoomDatabase.Callback() {
+                override fun onCreate(
+                    db: SupportSQLiteDatabase
+                ) {
+                    super.onCreate(db)
+
+                    db.execSQL(
+                        \"\"\"INSERT OR IGNORE INTO notification_preferences (
+                            preferenceId,
+                            moduleId,
+                            notificationsEnabled,
+                            advanceNoticeMinutes,
+                            quietHoursEnabled,
+                            quietHoursStart,
+                            quietHoursEnd,
+                            groupLowPriority,
+                            soundEnabled,
+                            vibrationEnabled,
+                            showPrivateContentOnLockScreen
+                        ) VALUES (
+                            'global', NULL, 1, 15, 0,
+                            '22:00', '07:00', 1, 1, 1, 0
+                        )\"\"\"
+                    )
+                }
+            }
+
         private fun buildDatabase(context: Context): AppDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
@@ -298,8 +340,10 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
-                    MIGRATION_7_8
+                    MIGRATION_7_8,
+                    MIGRATION_8_9
                 )
+                .addCallback(INITIAL_DATA_CALLBACK)
                 .build()
         }
 

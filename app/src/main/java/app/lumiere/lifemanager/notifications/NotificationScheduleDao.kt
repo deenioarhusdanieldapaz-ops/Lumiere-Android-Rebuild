@@ -29,7 +29,15 @@ abstract class NotificationScheduleDao {
 
         val updated = schedule.copy(
             scheduleId = existing.scheduleId,
-            createdAtEpochMillis = existing.createdAtEpochMillis
+            createdAtEpochMillis = existing.createdAtEpochMillis,
+            channelId = existing.channelId,
+            blockReason = if (
+                schedule.state == NotificationScheduleState.BLOCKED
+            ) {
+                schedule.blockReason ?: existing.blockReason
+            } else {
+                null
+            }
         )
 
         check(updateSchedule(updated) == 1) {
@@ -46,56 +54,64 @@ abstract class NotificationScheduleDao {
 
     @Query("""
         SELECT * FROM notification_schedules
-        WHERE scheduleId = :scheduleId
-        LIMIT 1
-    """)
-    abstract suspend fun getSchedule(
-        scheduleId: String
-    ): NotificationScheduleEntity?
-
-    @Query("""
-        SELECT * FROM notification_schedules
-        WHERE stableKey = :stableKey
-        LIMIT 1
-    """)
-    abstract suspend fun getScheduleByStableKey(
-        stableKey: String
-    ): NotificationScheduleEntity?
-
-    @Query("""
-        SELECT * FROM notification_schedules
-        WHERE sourceModuleId = :moduleId
-          AND sourceRecordId = :recordId
+        WHERE state IN ('SCHEDULED', 'BLOCKED', 'DELIVERING')
         ORDER BY scheduledAtEpochMillis
     """)
-    abstract suspend fun getSchedulesForSource(
+    abstract suspend fun getPendingNotificationsForRecovery():
+        List<NotificationScheduleEntity>
+
+    @Query(
+        "UPDATE notification_schedules " +
+        "SET state = 'DELIVERING', updatedAtEpochMillis = :nowEpochMillis " +
+        "WHERE scheduleId = :scheduleId AND state = 'SCHEDULED'"
+    )
+    abstract suspend fun claimForDelivery(
+        scheduleId: String,
+        nowEpochMillis: Long
+    ): Int
+
+
+    @Query(
+        "SELECT * FROM notification_schedules " +
+        "WHERE sourceModuleId = :moduleId " +
+        "AND sourceRecordId = :recordId " +
+        "AND state IN ('SCHEDULED', 'BLOCKED')"
+    )
+    abstract suspend fun getActiveSchedulesForSource(
         moduleId: String,
         recordId: String
     ): List<NotificationScheduleEntity>
 
-    @Query("""
-        SELECT * FROM notification_schedules
-        WHERE state = 'SCHEDULED'
-        ORDER BY scheduledAtEpochMillis
-    """)
-    abstract suspend fun getScheduledNotifications():
-        List<NotificationScheduleEntity>
+    @Query(
+        "UPDATE notification_schedules " +
+        "SET state = 'SCHEDULED', blockReason = NULL, " +
+        "updatedAtEpochMillis = :updatedAtEpochMillis " +
+        "WHERE scheduleId = :scheduleId AND state = :expectedState"
+    )
+    abstract suspend fun recoverForReconciliation(
+        scheduleId: String,
+        expectedState: NotificationScheduleState,
+        updatedAtEpochMillis: Long
+    ): Int
 
-    @Query("""
-        SELECT * FROM notification_schedules
-        WHERE state IN ('SCHEDULED', 'BLOCKED')
-        ORDER BY scheduledAtEpochMillis
-    """)
-    abstract fun observePendingNotifications():
-        Flow<List<NotificationScheduleEntity>>
+    @Query(
+        "UPDATE notification_schedules " +
+        "SET state = 'BLOCKED', blockReason = :blockReason, " +
+        "updatedAtEpochMillis = :updatedAtEpochMillis " +
+        "WHERE scheduleId = :scheduleId AND state = :expectedState"
+    )
+    abstract suspend fun markBlockedIfUnchanged(
+        scheduleId: String,
+        expectedState: NotificationScheduleState,
+        blockReason: String,
+        updatedAtEpochMillis: Long
+    ): Int
 
-    @Query("""
-        UPDATE notification_schedules
-        SET state = :newState,
-            updatedAtEpochMillis = :updatedAtEpochMillis
-        WHERE scheduleId = :scheduleId
-          AND state = :expectedState
-    """)
+    @Query(
+        "UPDATE notification_schedules " +
+        "SET state = :newState, updatedAtEpochMillis = :updatedAtEpochMillis " +
+        "WHERE scheduleId = :scheduleId AND state = :expectedState"
+    )
     abstract suspend fun updateStateIfUnchanged(
         scheduleId: String,
         expectedState: NotificationScheduleState,
@@ -103,24 +119,4 @@ abstract class NotificationScheduleDao {
         updatedAtEpochMillis: Long
     ): Int
 
-    @Query("""
-        SELECT * FROM notification_schedules
-        WHERE state = 'SCHEDULED'
-          AND scheduledAtEpochMillis <= :nowEpochMillis
-        ORDER BY scheduledAtEpochMillis
-    """)
-    abstract suspend fun getDueNotifications(
-        nowEpochMillis: Long
-    ): List<NotificationScheduleEntity>
-
-    @Query("""
-        SELECT * FROM notification_schedules
-        WHERE sourceModuleId = :moduleId
-          AND sourceRecordId = :recordId
-          AND state IN ('SCHEDULED', 'BLOCKED')
-    """)
-    abstract suspend fun getActiveSchedulesForSource(
-        moduleId: String,
-        recordId: String
-    ): List<NotificationScheduleEntity>
 }
