@@ -222,33 +222,18 @@ class KeyRotationManagerInstrumentedTest {
         val application = context.applicationContext as LumiereApplication
         val lifecycleManager = application.databaseLifecycleManager
 
-        // Lê a versão real da base ativa, sem alterar os seus dados.
         val expectedActiveVersion = lifecycleManager.withOperation { session ->
             session.database.securityKeyDao()
                 .getLatestCompletedTargetVersion() ?: 1
         }
 
-        val fallbackVersion = expectedActiveVersion + 1
-        check(fallbackVersion > expectedActiveVersion) {
-            "Não foi possível criar uma versão de teste distinta."
-        }
+        // Chave criada exclusivamente para este teste.
+        // Não altera a política de criação de chaves em produção.
+        val isolatedKeyManagement =
+            KeyManagement("$aliasPrefix.session")
 
-        // Este registo existe apenas na base de dados em memória do teste.
-        dao.insertRotation(
-            KeyRotationEntity(
-                operationId = UUID.randomUUID().toString(),
-                sourceVersion = expectedActiveVersion,
-                targetVersion = fallbackVersion,
-                status = "COMPLETED",
-                totalEnvelopeCount = 0,
-                processedEnvelopeCount = 0,
-                startedAtEpochMillis = 1L,
-                updatedAtEpochMillis = 1L
-            )
-        )
+        isolatedKeyManagement.createMasterKey(expectedActiveVersion)
 
-        // Prefixo separado, sem criar qualquer chave mestra.
-        val isolatedKeyManagement = KeyManagement("$aliasPrefix.session")
         val sessionManager = KeyRotationManager(
             dao = dao,
             keyManagement = isolatedKeyManagement,
@@ -284,20 +269,34 @@ class KeyRotationManagerInstrumentedTest {
 
         maintenance.await()
 
-        val failure = try {
-            withTimeout(5_000L) {
-                creation.await()
-            }
-            null
-        } catch (error: IllegalStateException) {
-            error
+        val generated = withTimeout(5_000L) {
+            creation.await()
+        }
+
+        assertEquals(
+            expectedActiveVersion,
+            generated.envelope.wrappingKeyVersion
+        )
+
+        val activeStored = lifecycleManager.withOperation { session ->
+            session.database.securityKeyDao()
+                .getSecurityKey(generated.envelope.keyId)
         }
 
         assertTrue(
-            "O DAO utilizado não corresponde à sessão ativa. " +
-                "Esperava-se a versão $expectedActiveVersion, " +
-                "mas o resultado foi: ${failure?.message}",
-            failure?.message?.contains("versão $expectedActiveVersion") == true
+            "A chave deveria estar guardada na base de dados da sessão ativa.",
+            activeStored != null
+        )
+
+        assertEquals(
+            expectedActiveVersion,
+            activeStored?.wrappingKeyVersion
+        )
+
+        assertEquals(
+            "A chave não deveria ter sido inserida na base em memória do teste.",
+            null,
+            dao.getSecurityKey(generated.envelope.keyId)
         )
     }
 

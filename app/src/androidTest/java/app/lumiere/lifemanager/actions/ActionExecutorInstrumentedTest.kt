@@ -199,8 +199,10 @@ class ActionExecutorInstrumentedTest {
         val attempt = db.executionAttemptDao()
             .getByExecutionId(request.executionId)
 
-        assertEquals("RESERVED", attempt?.status)
-        assertEquals(0, attempt?.attemptCount)
+        assertEquals("RUNNING", attempt?.status)
+        assertEquals(1, attempt?.attemptCount)
+        assertEquals("EFFECT_STARTED", attempt?.checkpoint)
+        assertEquals(30L, attempt?.lastAttemptAtEpochMillis)
     }
 
     @Test
