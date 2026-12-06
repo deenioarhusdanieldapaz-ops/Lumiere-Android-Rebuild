@@ -307,22 +307,14 @@ abstract class AppDatabase : RoomDatabase() {
                     super.onCreate(db)
 
                     db.execSQL(
-                        \"\"\"INSERT OR IGNORE INTO notification_preferences (
-                            preferenceId,
-                            moduleId,
-                            notificationsEnabled,
-                            advanceNoticeMinutes,
-                            quietHoursEnabled,
-                            quietHoursStart,
-                            quietHoursEnd,
-                            groupLowPriority,
-                            soundEnabled,
-                            vibrationEnabled,
-                            showPrivateContentOnLockScreen
-                        ) VALUES (
-                            'global', NULL, 1, 15, 0,
-                            '22:00', '07:00', 1, 1, 1, 0
-                        )\"\"\"
+                        "INSERT OR IGNORE INTO notification_preferences " +
+                        "(preferenceId, moduleId, notificationsEnabled, " +
+                        "advanceNoticeMinutes, quietHoursEnabled, " +
+                        "quietHoursStart, quietHoursEnd, groupLowPriority, " +
+                        "soundEnabled, vibrationEnabled, " +
+                        "showPrivateContentOnLockScreen) " +
+                        "VALUES ('global', NULL, 1, 15, 0, " +
+                        "'22:00', '07:00', 1, 1, 1, 0)"
                     )
                 }
             }

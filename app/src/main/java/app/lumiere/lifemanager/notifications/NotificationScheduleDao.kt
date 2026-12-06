@@ -11,6 +11,22 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 abstract class NotificationScheduleDao {
 
+    @Query(
+        "SELECT * FROM notification_schedules " +
+        "WHERE scheduleId = :scheduleId LIMIT 1"
+    )
+    abstract suspend fun getSchedule(
+        scheduleId: String
+    ): NotificationScheduleEntity?
+
+    @Query(
+        "SELECT * FROM notification_schedules " +
+        "WHERE stableKey = :stableKey LIMIT 1"
+    )
+    abstract suspend fun getScheduleByStableKey(
+        stableKey: String
+    ): NotificationScheduleEntity?
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     abstract suspend fun insertSchedule(
         schedule: NotificationScheduleEntity
