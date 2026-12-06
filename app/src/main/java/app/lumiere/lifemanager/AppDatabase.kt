@@ -4,6 +4,12 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
+import app.lumiere.lifemanager.notifications.NotificationPreferencesDao
+import app.lumiere.lifemanager.notifications.NotificationPreferencesEntity
+import app.lumiere.lifemanager.notifications.NotificationScheduleDao
+import app.lumiere.lifemanager.notifications.NotificationScheduleEntity
+import app.lumiere.lifemanager.notifications.NotificationRoomConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import app.lumiere.lifemanager.actions.ActionStateDao
@@ -28,11 +34,14 @@ import app.lumiere.lifemanager.security.SecurityKeyEntity
         ActionApprovalEntity::class,
         ExecutionRecordEntity::class,
         ExecutionAttemptEntity::class,
-        ActionAuditEventEntity::class
+        ActionAuditEventEntity::class,
+        NotificationPreferencesEntity::class,
+        NotificationScheduleEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
+@TypeConverters(NotificationRoomConverters::class)
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun securityKeyDao(): SecurityKeyDao
@@ -41,6 +50,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun executionRecordDao(): ExecutionRecordDao
     abstract fun executionAttemptDao(): ExecutionAttemptDao
     abstract fun actionAuditEventDao(): ActionAuditEventDao
+    abstract fun notificationPreferencesDao(): NotificationPreferencesDao
+    abstract fun notificationScheduleDao(): NotificationScheduleDao
 
     companion object {
         internal val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -205,6 +216,72 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `notification_preferences` (
+                        `preferenceId` TEXT NOT NULL,
+                        `moduleId` TEXT,
+                        `notificationsEnabled` INTEGER,
+                        `advanceNoticeMinutes` INTEGER,
+                        `quietHoursEnabled` INTEGER,
+                        `quietHoursStart` TEXT,
+                        `quietHoursEnd` TEXT,
+                        `groupLowPriority` INTEGER,
+                        `soundEnabled` INTEGER,
+                        `vibrationEnabled` INTEGER,
+                        `showPrivateContentOnLockScreen` INTEGER NOT NULL,
+                        PRIMARY KEY(`preferenceId`)
+                    )"""
+                )
+                database.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_notification_preferences_moduleId` ON `notification_preferences` (`moduleId`)"
+                )
+                database.execSQL(
+                    """INSERT INTO `notification_preferences` (
+                        `preferenceId`, `moduleId`,
+                        `notificationsEnabled`, `advanceNoticeMinutes`,
+                        `quietHoursEnabled`, `quietHoursStart`, `quietHoursEnd`,
+                        `groupLowPriority`, `soundEnabled`, `vibrationEnabled`,
+                        `showPrivateContentOnLockScreen`
+                    ) VALUES (
+                        'global', NULL, 1, 15, 0, '22:00', '07:00',
+                        1, 1, 1, 0
+                    )"""
+                )
+
+                database.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `notification_schedules` (
+                        `scheduleId` TEXT NOT NULL,
+                        `stableKey` TEXT NOT NULL,
+                        `sourceModuleId` TEXT NOT NULL,
+                        `sourceRecordId` TEXT NOT NULL,
+                        `occurrenceId` TEXT,
+                        `notificationType` TEXT NOT NULL,
+                        `priority` TEXT NOT NULL,
+                        `privacyLevel` TEXT NOT NULL,
+                        `scheduledAtEpochMillis` INTEGER NOT NULL,
+                        `advanceNoticeMinutes` INTEGER NOT NULL,
+                        `state` TEXT NOT NULL,
+                        `publicTitle` TEXT,
+                        `publicMessage` TEXT,
+                        `createdAtEpochMillis` INTEGER NOT NULL,
+                        `updatedAtEpochMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`scheduleId`)
+                    )"""
+                )
+                database.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_notification_schedules_stableKey` ON `notification_schedules` (`stableKey`)"
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_notification_schedules_state_scheduledAtEpochMillis` ON `notification_schedules` (`state`, `scheduledAtEpochMillis`)"
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_notification_schedules_sourceModuleId_sourceRecordId` ON `notification_schedules` (`sourceModuleId`, `sourceRecordId`)"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -220,7 +297,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_3_4,
                     MIGRATION_4_5,
                     MIGRATION_5_6,
-                    MIGRATION_6_7
+                    MIGRATION_6_7,
+                    MIGRATION_7_8
                 )
                 .build()
         }
