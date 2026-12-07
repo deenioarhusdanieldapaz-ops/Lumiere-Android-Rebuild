@@ -323,6 +323,6 @@ class DatabaseBackupManager(
     }
 
     companion object {
-        private const val DATABASE_VERSION = 7
+        private const val DATABASE_VERSION = 9
     }
 }
