@@ -162,6 +162,149 @@ class DatabaseBackupManagerInstrumentedTest {
             }
         }
 
+    @Test
+    fun successfulRestoreRecoversPreviouslyBackedUpData() = runBlocking {
+        val actionId = "backup-restore-positive-${java.util.UUID.randomUUID()}"
+        val operationId = "restore-positive-${java.util.UUID.randomUUID()}"
+        var backupFile: File? = null
+
+        try {
+            lifecycleManager.withOperation { session ->
+                session.database.actionStateDao().insert(
+                    app.lumiere.lifemanager.actions.ActionStateEntity(
+                        actionId = actionId,
+                        state = "TEST_BEFORE_BACKUP",
+                        actionVersion = 1L,
+                        dataRevision = 1L,
+                        updatedAtEpochMillis = 1L,
+                        reasonCode = null
+                    )
+                )
+            }
+
+            val backup = backupManager.createBackup(operationId)
+            backupFile = backup.file
+
+            val changed = lifecycleManager.withOperation { session ->
+                session.database.actionStateDao().compareAndSet(
+                    actionId = actionId,
+                    expectedState = "TEST_BEFORE_BACKUP",
+                    expectedActionVersion = 1L,
+                    newState = "TEST_AFTER_BACKUP",
+                    newActionVersion = 2L,
+                    newDataRevision = 2L,
+                    updatedAt = 2L,
+                    reasonCode = null
+                )
+            }
+
+            assertEquals("O registo de teste não foi alterado.", 1, changed)
+
+            backupManager.restoreBackup(backup.file)
+
+            val restoredState = lifecycleManager.withOperation { session ->
+                session.database.actionStateDao().get(actionId)?.state
+            }
+
+            assertEquals(
+                "O restauro não recuperou o estado existente no backup.",
+                "TEST_BEFORE_BACKUP",
+                restoredState
+            )
+        } finally {
+            lifecycleManager.withOperation { session ->
+                session.database.openHelper.writableDatabase.execSQL(
+                    "DELETE FROM action_states WHERE actionId = ?",
+                    arrayOf(actionId)
+                )
+            }
+            backupFile?.delete()
+        }
+    }
+
+    @Test
+    fun interruptedRestoreRollsBackAndKeepsOriginalDatabaseAvailable() =
+        runBlocking {
+            val actionId = "backup-restore-interrupted-${java.util.UUID.randomUUID()}"
+            val operationId = "restore-interrupted-${java.util.UUID.randomUUID()}"
+            var backupFile: File? = null
+
+            try {
+                lifecycleManager.withOperation { session ->
+                    session.database.actionStateDao().insert(
+                        app.lumiere.lifemanager.actions.ActionStateEntity(
+                            actionId = actionId,
+                            state = "TEST_ORIGINAL_ACTIVE",
+                            actionVersion = 1L,
+                            dataRevision = 1L,
+                            updatedAtEpochMillis = 1L,
+                            reasonCode = null
+                        )
+                    )
+                }
+
+                val backup = backupManager.createBackup(operationId)
+                backupFile = backup.file
+
+                lifecycleManager.withOperation { session ->
+                    session.database.actionStateDao().compareAndSet(
+                        actionId = actionId,
+                        expectedState = "TEST_ORIGINAL_ACTIVE",
+                        expectedActionVersion = 1L,
+                        newState = "TEST_CHANGED_AFTER_BACKUP",
+                        newActionVersion = 2L,
+                        newDataRevision = 2L,
+                        updatedAt = 2L,
+                        reasonCode = null
+                    )
+                }
+
+                backupManager.restoreFailureInjector = {
+                    throw IOException("Falha de interrupção simulada pelo teste.")
+                }
+
+                var interrupted = false
+
+                try {
+                    backupManager.restoreBackup(backup.file)
+                } catch (_: IOException) {
+                    interrupted = true
+                } finally {
+                    backupManager.restoreFailureInjector = null
+                }
+
+                assertTrue(
+                    "A falha de interrupção não foi injectada.",
+                    interrupted
+                )
+
+                val activeState = lifecycleManager.withOperation { session ->
+                    session.database.actionStateDao().get(actionId)?.state
+                }
+
+                assertEquals(
+                    "O rollback não preservou os dados da base original.",
+                    "TEST_CHANGED_AFTER_BACKUP",
+                    activeState
+                )
+
+                lifecycleManager.withOperation { session ->
+                    session.database.openHelper.writableDatabase
+                }
+            } finally {
+                backupManager.restoreFailureInjector = null
+
+                lifecycleManager.withOperation { session ->
+                    session.database.openHelper.writableDatabase.execSQL(
+                        "DELETE FROM action_states WHERE actionId = ?",
+                        arrayOf(actionId)
+                    )
+                }
+
+                backupFile?.delete()
+            }
+        }
+
     private suspend fun assertBackupRejected(file: File) {
         var rejected = false
 

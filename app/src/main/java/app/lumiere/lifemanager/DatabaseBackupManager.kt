@@ -21,6 +21,10 @@ class DatabaseBackupManager(
 ) {
     private val applicationContext = context.applicationContext
 
+    // Ponto interno de injecção de falhas, utilizado exclusivamente
+    // pelos testes instrumentados de recuperação.
+    internal var restoreFailureInjector: (() -> Unit)? = null
+
     private val backupDirectory: File
         get() = File(applicationContext.filesDir, "lumiere-backups")
 
@@ -182,6 +186,8 @@ class DatabaseBackupManager(
                     throw IOException("Não foi possível preservar a base original.")
                 }
                 originalMoved = true
+
+                restoreFailureInjector?.invoke()
 
                 if (!stagingFile.renameTo(target)) {
                     throw IOException("Não foi possível instalar o backup.")
