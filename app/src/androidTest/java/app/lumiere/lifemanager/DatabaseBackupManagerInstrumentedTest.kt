@@ -223,7 +223,7 @@ class DatabaseBackupManagerInstrumentedTest {
     }
 
     @Test
-    fun interruptedRestoreRollsBackAndKeepsOriginalDatabaseAvailable() =
+    fun interruptedRestoreRollsBackAndKeepsOriginalDatabaseAvailable(): Unit =
         runBlocking {
             val actionId = "backup-restore-interrupted-${java.util.UUID.randomUUID()}"
             val operationId = "restore-interrupted-${java.util.UUID.randomUUID()}"
