@@ -305,6 +305,190 @@ class DatabaseBackupManagerInstrumentedTest {
             }
         }
 
+    @Test
+    fun reopenFailureRollsBackAndKeepsOriginalDatabaseAvailable(): Unit =
+        runBlocking {
+            val actionId = "backup-reopen-failure-${java.util.UUID.randomUUID()}"
+            val operationId = "restore-reopen-failure-${java.util.UUID.randomUUID()}"
+            var backupFile: File? = null
+
+            try {
+                lifecycleManager.withOperation { session ->
+                    session.database.actionStateDao().insert(
+                        app.lumiere.lifemanager.actions.ActionStateEntity(
+                            actionId = actionId,
+                            state = "ORIGINAL_BEFORE_BACKUP",
+                            actionVersion = 1L,
+                            dataRevision = 1L,
+                            updatedAtEpochMillis = 1L,
+                            reasonCode = null
+                        )
+                    )
+                }
+
+                val backup = backupManager.createBackup(operationId)
+                backupFile = backup.file
+
+                lifecycleManager.withOperation { session ->
+                    session.database.actionStateDao().compareAndSet(
+                        actionId = actionId,
+                        expectedState = "ORIGINAL_BEFORE_BACKUP",
+                        expectedActionVersion = 1L,
+                        newState = "ORIGINAL_AFTER_BACKUP",
+                        newActionVersion = 2L,
+                        newDataRevision = 2L,
+                        updatedAt = 2L,
+                        reasonCode = null
+                    )
+                }
+
+                backupManager.restoreReopenFailureInjector = {
+                    throw IOException("Falha de reabertura simulada pelo teste.")
+                }
+
+                var failed = false
+                try {
+                    backupManager.restoreBackup(backup.file)
+                } catch (_: IOException) {
+                    failed = true
+                } finally {
+                    backupManager.restoreReopenFailureInjector = null
+                }
+
+                assertTrue("A falha de reabertura não foi injectada.", failed)
+
+                val state = lifecycleManager.withOperation { session ->
+                    session.database.actionStateDao().get(actionId)?.state
+                }
+
+                assertEquals(
+                    "O rollback não preservou os dados originais.",
+                    "ORIGINAL_AFTER_BACKUP",
+                    state
+                )
+
+                lifecycleManager.withOperation { session ->
+                    session.database.openHelper.writableDatabase
+                }
+            } finally {
+                backupManager.restoreReopenFailureInjector = null
+                lifecycleManager.withOperation { session ->
+                    session.database.openHelper.writableDatabase.execSQL(
+                        "DELETE FROM action_states WHERE actionId = ?",
+                        arrayOf(actionId)
+                    )
+                }
+                backupFile?.delete()
+            }
+        }
+
+    @Test
+    fun rollbackCleanupFailureKeepsRestoredDatabaseAvailable(): Unit =
+        runBlocking {
+            val actionId = "backup-cleanup-failure-${java.util.UUID.randomUUID()}"
+            val operationId = "restore-cleanup-failure-${java.util.UUID.randomUUID()}"
+            var backupFile: File? = null
+            var retainedRollbackFile: File? = null
+
+            try {
+                lifecycleManager.withOperation { session ->
+                    session.database.actionStateDao().insert(
+                        app.lumiere.lifemanager.actions.ActionStateEntity(
+                            actionId = actionId,
+                            state = "STATE_INCLUDED_IN_BACKUP",
+                            actionVersion = 1L,
+                            dataRevision = 1L,
+                            updatedAtEpochMillis = 1L,
+                            reasonCode = null
+                        )
+                    )
+                }
+
+                val backup = backupManager.createBackup(operationId)
+                backupFile = backup.file
+
+                lifecycleManager.withOperation { session ->
+                    session.database.actionStateDao().compareAndSet(
+                        actionId = actionId,
+                        expectedState = "STATE_INCLUDED_IN_BACKUP",
+                        expectedActionVersion = 1L,
+                        newState = "STATE_AFTER_BACKUP",
+                        newActionVersion = 2L,
+                        newDataRevision = 2L,
+                        updatedAt = 2L,
+                        reasonCode = null
+                    )
+                }
+
+                val databaseDirectory =
+                    InstrumentationRegistry.getInstrumentation()
+                        .targetContext.getDatabasePath("lumiere.db").parentFile
+                        ?: throw IOException("Diretório da base de dados indisponível.")
+
+                val previousRollbackFiles =
+                    databaseDirectory.listFiles()
+                        ?.filter {
+                            it.name.startsWith("lumiere-rollback-") &&
+                                it.name.endsWith(".db")
+                        }
+                        ?.map { it.absolutePath }
+                        ?.toSet()
+                        ?: emptySet()
+
+                backupManager.restoreRollbackCleanupFailureInjector = {
+                    throw IOException("Falha de limpeza simulada pelo teste.")
+                }
+
+                var failed = false
+                try {
+                    backupManager.restoreBackup(backup.file)
+                } catch (_: IOException) {
+                    failed = true
+                } finally {
+                    backupManager.restoreRollbackCleanupFailureInjector = null
+                }
+
+                assertTrue("A falha de limpeza não foi injectada.", failed)
+
+                retainedRollbackFile =
+                    databaseDirectory.listFiles()
+                        ?.firstOrNull {
+                            it.name.startsWith("lumiere-rollback-") &&
+                                it.name.endsWith(".db") &&
+                                it.absolutePath !in previousRollbackFiles
+                        }
+
+                assertTrue(
+                    "A cópia de rollback não foi preservada após a falha de limpeza.",
+                    retainedRollbackFile?.isFile == true
+                )
+
+                val state = lifecycleManager.withOperation { session ->
+                    session.database.actionStateDao().get(actionId)?.state
+                }
+
+                assertEquals(
+                    "A falha de limpeza não preservou os dados restaurados.",
+                    "STATE_INCLUDED_IN_BACKUP",
+                    state
+                )
+
+                lifecycleManager.withOperation { session ->
+                    session.database.openHelper.writableDatabase
+                }
+            } finally {
+                backupManager.restoreRollbackCleanupFailureInjector = null
+                lifecycleManager.withOperation { session ->
+                    session.database.openHelper.writableDatabase.execSQL(
+                        "DELETE FROM action_states WHERE actionId = ?",
+                        arrayOf(actionId)
+                    )
+                }
+                retainedRollbackFile?.delete()
+                backupFile?.delete()
+            }
+        }
+
     private suspend fun assertBackupRejected(file: File) {
         var rejected = false
 

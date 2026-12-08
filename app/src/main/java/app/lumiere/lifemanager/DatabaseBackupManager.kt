@@ -24,6 +24,8 @@ class DatabaseBackupManager(
     // Ponto interno de injecção de falhas, utilizado exclusivamente
     // pelos testes instrumentados de recuperação.
     internal var restoreFailureInjector: (() -> Unit)? = null
+    internal var restoreReopenFailureInjector: (() -> Unit)? = null
+    internal var restoreRollbackCleanupFailureInjector: (() -> Unit)? = null
 
     private val backupDirectory: File
         get() = File(applicationContext.filesDir, "lumiere-backups")
@@ -194,8 +196,11 @@ class DatabaseBackupManager(
                 }
                 replacementInstalled = true
 
+                restoreReopenFailureInjector?.invoke()
                 lifecycleManager.reopenDatabase()
+                databaseClosed = false
 
+                restoreRollbackCleanupFailureInjector?.invoke()
                 if (!rollbackFile.delete() && rollbackFile.exists()) {
                     throw IOException(
                         "Restauro concluído, mas não foi possível apagar a cópia de recuperação: " +
