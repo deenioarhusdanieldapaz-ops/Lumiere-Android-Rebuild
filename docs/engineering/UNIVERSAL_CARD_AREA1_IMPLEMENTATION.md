@@ -1,6 +1,6 @@
 # Fase 4 · Bloco 1 · Área 1 — Cartão Universal Adaptativo
 
-Estado: IMPLEMENTAÇÃO INICIAL NA BRANCH DE TRABALHO  
+Estado: implementação na branch de trabalho; revisão final estática concluída; revisão do Arquiteto Técnico pendente  
 Contrato: versão 1
 
 ## Incluído nesta entrega
@@ -82,3 +82,82 @@ Implementação inicial submetida para revisão técnica. A validação de compi
 - P10 — Dependência futura, não implementação desta Área 1: a integração com os mecanismos oficiais de aprovação/execução só pode ocorrer quando o consumidor e o respetivo fluxo estiverem no âmbito e aprovados. Não foi criada integração fictícia nem mecanismo paralelo.
 
 Os pontos P7, P8, P9 e P10 não podem ser considerados testes de integração aprovados nesta entrega: estão delimitados contratualmente e aguardam o consumidor oficial no momento próprio. P5 também permanece uma defesa explícita e limitada, não uma garantia Unicode universal.
+
+
+## Final static review and handoff to the Technical Architect
+
+Review date: 2026-12-11  
+Scope: Fase 4 · Bloco 1 · Área 1 only. This review does not approve or close the whole phase.
+
+### 1. Repository and revision
+- Repository: `deenioarhusdanieldapaz-ops/Lumiere-Android-Rebuild`.
+- Origin/base commit: `ebd9ea1bd66fa319453037f93598f35d44cece97`.
+- Work branch reviewed: `fase4-bloco1-cartao-universal`.
+- Reviewed branch head before this report update: `abef018acffc456c1db3dbdf223a7e7c5df9cab5`.
+- The branch comparison against `main` reported 24 commits ahead and 0 behind, with five added files and no deleted files. The report-only update will create the next branch commit.
+- `main` remains at the origin/base commit. No pull request, merge, release, or publication was performed.
+
+### 2. Final review outcome
+The final static inspection found the implementation consistent with the approved scope and the recorded architectural constraints. No further source-code change was made during this final review.
+
+Confirmed in the reviewed source:
+- One shared card contract and one reusable Compose hub represent all nine required variants.
+- The public UI boundary accepts `State<PublicCardFeed>`, not a raw card list. The feed factory filters to L0 and snapshots the list, metadata, and secondary-action collections before delivery; the UI independently rechecks L0 and validates contracts.
+- Privacy defaults to L1. The legacy notification mapping is explicit and non-downgrading: PUBLIC→L0, PRIVATE→L2, L3→L3.
+- The UI displays at most four cards on the initial page, provides the all-cards view, and opens a single-column detail view.
+- Actions are typed intent descriptors. The UI does not execute operations; unavailable actions are disabled. `available` is not authorization and `requiresApproval` is not proof of approval.
+- The source contains no direct Room/DAO access from the card UI and no new dependency, schema, migration, or parallel authorization/approval mechanism.
+- The source contains explicit field-size and structural validation, Unicode code-point length counting, and a limited defensive set of bidi/control/invisible-character checks.
+
+### 3. Files in this delivery
+1. `app/src/main/java/app/lumiere/lifemanager/cards/domain/UniversalCardContract.kt`
+2. `app/src/main/java/app/lumiere/lifemanager/cards/domain/NotificationPrivacyCompatibility.kt`
+3. `app/src/main/java/app/lumiere/lifemanager/cards/ui/UniversalCardHub.kt`
+4. `app/src/test/java/app/lumiere/lifemanager/cards/UniversalCardContractTest.kt`
+5. `docs/engineering/UNIVERSAL_CARD_AREA1_IMPLEMENTATION.md`
+
+All five are additions relative to the base commit; no existing source file was replaced or deleted.
+
+### 4. Validation evidence and limitations
+- Static source and documentation review completed.
+- Static checks previously recorded for the privacy-filtered feed, L0 UI boundary, L1 default, explicit privacy ranking, contract trust-boundary documentation, test definitions, and P1–P10 audit matrix.
+- Unit tests are present but have NOT been executed.
+- No Gradle build or test task was run locally.
+- No GitHub Actions workflow was started. The commit-workflow lookup for the reviewed head returned no associated push runs.
+- Therefore compilation, test execution, runtime behavior, and Android integration remain unverified.
+- Contrast values in this report are static calculations, not device measurements. TalkBack, large-font/text scaling, switch/keyboard navigation, and real-device layout/accessibility checks remain unperformed.
+
+### 5. Security and architectural review
+- The public feed and UI currently expose L0 only. This is a conservative presentation boundary, not a producer-authentication mechanism.
+- A producer that incorrectly labels confidential data as L0 could still misclassify its own data. The feed cannot authenticate the source or infer the true sensitivity of content.
+- The contract validator checks structure and selected unsafe characters; it does not establish producer identity, data truth, correct privacy classification, authorization, or approval.
+- The invisible-format character checks are intentionally limited and must not be represented as complete Unicode security validation.
+- The action callback is only an intent-emission boundary. A future receiving ViewModel/module must revalidate the request and route it through the official mechanisms belonging to that module.
+- No private L1–L3 content is displayed by this hub. No private content is intentionally sent by this component to notifications, logs, previews, or navigation arguments.
+- The card UI does not directly access persistence and does not write into another module's data.
+
+### 6. Deferred work — to be implemented only in the owning phases
+The following are explicitly deferred, not silently accepted as completed and not defects to be solved by expanding this Area 1:
+
+- **P4 / source trust and classification:** authenticate or otherwise establish trust in producers and validate their privacy classification at the owning module boundary. The current validator and feed do not provide this.
+- **P5 / comprehensive Unicode security:** perform a broader Unicode security review and add appropriate normalization/display protections and tests when the shared text-security policy is defined. Current checks are defensive but non-exhaustive.
+- **P6 / canonical domain data:** introduce typed canonical date/time, time-zone, location, stage, and other domain models only in the phases that define and own those domains. Current labels are presentation strings, not canonical data.
+- **P7 / action routing:** connect emitted typed intents to the owning module's ViewModel and official integration path when that consumer is implemented in its designated phase.
+- **P8 / approval enforcement:** enforce approval through the official Approval Gateway/approval mechanism in the phase that implements the real action flow. The card contract does not approve anything.
+- **P9 / authorization:** revalidate actual permissions at the owning module/action boundary when the official authorization integration exists. UI availability is not permission.
+- **P10 / official execution integration:** connect to the official action execution/dispatch mechanisms only in the phase that owns those mechanisms and the consumer flow. Do not add a parallel executor, dispatcher, repository, gateway, or approval service here.
+- **Accessibility and runtime verification:** execute the approved build/test process and verify TalkBack, text scaling, keyboard/switch navigation, contrast, and layout on supported devices at the validation stage authorized for that work.
+- **Integration/navigation:** connect the hub to application navigation and real module feeds only when those consumers and routes are in scope in their own phases. No future module or consumer was fabricated in this Area 1.
+
+The Technical Architect should confirm the phase ownership and acceptance criteria for each deferred item when reviewing the relevant phase plans. No future phase number is invented here.
+
+### 7. Final status and decision requested
+- Area 1 implementation: present on the work branch; static review completed.
+- Build/tests/runtime/accessibility: not verified.
+- Deferred P4–P10 work: documented above for the owning phases.
+- Technical Architect review: required before this Area 1 can be accepted.
+- Main integration and publication: not performed; no publication is authorized by this report.
+- Protected publication scripts remain unchanged. The official update script on `main` was read-only checked and retained SHA `cc5d335c65398f459f8f7c3dd94cd9ee05a149ef`.
+- No manual Git index selection or local Git staging operation was performed.
+
+**Decision requested from the Technical Architect:** review the implementation and this handoff report; decide whether the Area 1 foundation is architecturally acceptable as-is, subject to the explicitly deferred validations and integrations in their owning phases. This is not a request to approve the whole Fase 4 or the Lumière application.
