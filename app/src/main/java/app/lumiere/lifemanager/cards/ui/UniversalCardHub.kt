@@ -49,10 +49,9 @@ fun UniversalCardHub(
     modifier: Modifier = Modifier,
     onActionRequested: ((UniversalCardActionIntent) -> Unit)? = null
 ) {
-    // Snapshot the incoming list so in-place mutations cannot reuse stale privacy filtering.
-    val cardSnapshot = cards.toList()
-    val visibleCards = remember(cardSnapshot) {
-        val validPublicCards = cardSnapshot.filter {
+    // Revalidate on every recomposition; do not retain stale privacy decisions for mutable inputs.
+    val visibleCards = run {
+        val validPublicCards = cards.filter {
             UniversalCardContractValidator.validate(it) == CardContractValidation.Valid &&
                 CardAccessPolicy.canDisplay(it.privacyLevel, CardPrivacyLevel.L0)
         }
