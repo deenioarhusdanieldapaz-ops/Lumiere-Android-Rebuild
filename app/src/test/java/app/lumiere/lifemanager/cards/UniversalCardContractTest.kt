@@ -69,6 +69,24 @@ class UniversalCardContractTest {
     }
 
     @Test
+    fun publicFeedSnapshotsAreImmutable() {
+        val source = card().copy(
+            secondaryActions = mutableListOf(UniversalCardAction("open", "Abrir", true)),
+            metadata = mutableMapOf("origin" to "tasks")
+        )
+        val feed = PublicCardFeed.from(listOf(source))
+        val delivered = feed.cards.single()
+
+        assertTrue(runCatching { (feed.cards as MutableList).clear() }.isFailure)
+        assertTrue(runCatching {
+            (delivered.metadata as MutableMap)["origin"] = "changed"
+        }.isFailure)
+        assertTrue(runCatching {
+            (delivered.secondaryActions as MutableList).clear()
+        }.isFailure)
+    }
+
+    @Test
     fun acceptsValidSummaryContract() {
         assertEquals(CardContractValidation.Valid, UniversalCardContractValidator.validate(card()))
     }
