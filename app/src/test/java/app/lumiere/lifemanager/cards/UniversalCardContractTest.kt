@@ -39,6 +39,20 @@ class UniversalCardContractTest {
     }
 
     @Test
+    fun defaultsPrivacyToInternalL1() {
+        val cardWithoutPrivacyArgument = UniversalCard(
+            stableId = "card-default-privacy",
+            sourceModuleId = "tasks",
+            variant = UniversalCardVariant.SUMMARY,
+            title = "Resumo",
+            content = UniversalCardContent.Summary("12"),
+            accessibilityLabel = "Cartão de resumo"
+        )
+        assertEquals(CardPrivacyLevel.L1, cardWithoutPrivacyArgument.privacyLevel)
+        assertFalse(CardAccessPolicy.canDisplay(cardWithoutPrivacyArgument.privacyLevel))
+    }
+
+    @Test
     fun acceptsValidSummaryContract() {
         assertEquals(CardContractValidation.Valid, UniversalCardContractValidator.validate(card()))
     }
@@ -195,6 +209,27 @@ class UniversalCardContractTest {
         assertInvalid(
             card().copy(metadata = mapOf("origin" to "\u2066confidential\u2069")),
             "INVALID_METADATA_VALUE"
+        )
+    }
+
+    @Test
+    fun rejectsZeroWidthSpaceInTitle() {
+        assertInvalid(card().copy(title = "Re\\u200Bsumo"), "INVALID_TITLE")
+    }
+
+    @Test
+    fun rejectsWordJoinerInMetadata() {
+        assertInvalid(
+            card().copy(metadata = mapOf("origin" to "private\\u2060value")),
+            "INVALID_METADATA_VALUE"
+        )
+    }
+
+    @Test
+    fun preservesEmojiZeroWidthJoinerSequences() {
+        assertEquals(
+            CardContractValidation.Valid,
+            UniversalCardContractValidator.validate(card().copy(title = "Família 👨‍👩‍👧‍👦"))
         )
     }
 
