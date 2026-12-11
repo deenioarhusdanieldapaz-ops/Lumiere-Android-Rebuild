@@ -48,10 +48,16 @@ fun UniversalCardHub(
     onActionRequested: ((UniversalCardActionIntent) -> Unit)? = null
 ) {
     val visibleCards = remember(cards) {
-        cards.filter {
+        val validPublicCards = cards.filter {
             UniversalCardContractValidator.validate(it) == CardContractValidation.Valid &&
                 CardAccessPolicy.canDisplay(it.privacyLevel, CardPrivacyLevel.L0)
         }
+        val duplicateIds = validPublicCards
+            .groupingBy { it.stableId }
+            .eachCount()
+            .filterValues { it > 1 }
+            .keys
+        validPublicCards.filter { it.stableId !in duplicateIds }
     }
     var showAll by remember { mutableStateOf(false) }
     var selectedCardId by remember { mutableStateOf<String?>(null) }
