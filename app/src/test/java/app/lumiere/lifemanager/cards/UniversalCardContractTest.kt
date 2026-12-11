@@ -1,0 +1,97 @@
+package app.lumiere.lifemanager.cards
+
+import app.lumiere.lifemanager.cards.domain.CardAccessPolicy
+import app.lumiere.lifemanager.cards.domain.CardContractValidation
+import app.lumiere.lifemanager.cards.domain.CardPrivacyLevel
+import app.lumiere.lifemanager.cards.domain.UniversalCard
+import app.lumiere.lifemanager.cards.domain.UniversalCardContent
+import app.lumiere.lifemanager.cards.domain.UniversalCardContractValidator
+import app.lumiere.lifemanager.cards.domain.UniversalCardVariant
+import app.lumiere.lifemanager.cards.domain.toUniversalCardPrivacyLevel
+import app.lumiere.lifemanager.notifications.NotificationPrivacyLevel
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UniversalCardContractTest {
+    private fun card(
+        privacy: CardPrivacyLevel = CardPrivacyLevel.L0,
+        version: Int = 1,
+        variant: UniversalCardVariant = UniversalCardVariant.SUMMARY,
+        content: UniversalCardContent = UniversalCardContent.Summary("12")
+    ) = UniversalCard(
+        stableId = "card-1",
+        sourceModuleId = "tasks",
+        variant = variant,
+        title = "Resumo",
+        content = content,
+        privacyLevel = privacy,
+        accessibilityLabel = "Cartão de resumo",
+        contractVersion = version
+    )
+
+    @Test
+    fun acceptsValidSummaryContract() {
+        assertEquals(
+            CardContractValidation.Valid,
+            UniversalCardContractValidator.validate(card())
+        )
+    }
+
+    @Test
+    fun rejectsUnsupportedContractVersion() {
+        val result = UniversalCardContractValidator.validate(card(version = 99))
+        assertTrue(result is CardContractValidation.Invalid)
+        assertTrue((result as CardContractValidation.Invalid).reasons.contains("UNSUPPORTED_CONTRACT_VERSION"))
+    }
+
+    @Test
+    fun rejectsContentVariantMismatch() {
+        val result = UniversalCardContractValidator.validate(
+            card(variant = UniversalCardVariant.TASK)
+        )
+        assertTrue(result is CardContractValidation.Invalid)
+        assertTrue((result as CardContractValidation.Invalid).reasons.contains("CONTENT_VARIANT_MISMATCH"))
+    }
+
+    @Test
+    fun hidesNonPublicContentWithoutAuthorization() {
+        assertTrue(CardAccessPolicy.canDisplay(CardPrivacyLevel.L0))
+        assertFalse(CardAccessPolicy.canDisplay(CardPrivacyLevel.L1))
+        assertFalse(CardAccessPolicy.canDisplay(CardPrivacyLevel.L2))
+        assertFalse(CardAccessPolicy.canDisplay(CardPrivacyLevel.L3))
+    }
+
+    @Test
+    fun authorizationIsLevelBounded() {
+        assertTrue(CardAccessPolicy.canDisplay(CardPrivacyLevel.L1, CardPrivacyLevel.L2))
+        assertTrue(CardAccessPolicy.canDisplay(CardPrivacyLevel.L2, CardPrivacyLevel.L2))
+        assertFalse(CardAccessPolicy.canDisplay(CardPrivacyLevel.L3, CardPrivacyLevel.L2))
+    }
+
+    @Test
+    fun definesAllNineRequiredVariants() {
+        assertEquals(
+            setOf("SUMMARY", "TASK", "HABIT", "PROJECT", "INSIGHT", "ALERT", "APPROVAL", "EVENT", "ENTITY"),
+            UniversalCardVariant.values().map { it.name }.toSet()
+        )
+    }
+
+    @Test
+    fun rejectsProgressOutsideZeroToOneHundred() {
+        val invalid = card(
+            content = UniversalCardContent.Summary("12", progressPercent = 101)
+        )
+        val result = UniversalCardContractValidator.validate(invalid)
+        assertTrue(result is CardContractValidation.Invalid)
+        assertTrue((result as CardContractValidation.Invalid).reasons.contains("INVALID_PROGRESS"))
+    }
+
+    @Test
+    fun mapsLegacyNotificationPrivacyWithoutDowngrade() {
+        assertEquals(CardPrivacyLevel.L0, NotificationPrivacyLevel.PUBLIC.toUniversalCardPrivacyLevel())
+        assertEquals(CardPrivacyLevel.L2, NotificationPrivacyLevel.PRIVATE.toUniversalCardPrivacyLevel())
+        assertEquals(CardPrivacyLevel.L3, NotificationPrivacyLevel.L3.toUniversalCardPrivacyLevel())
+    }
+}
