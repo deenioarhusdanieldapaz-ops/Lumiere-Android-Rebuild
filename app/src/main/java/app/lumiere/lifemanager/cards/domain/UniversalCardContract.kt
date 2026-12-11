@@ -16,12 +16,16 @@ private val BIDI_CONTROL_CODE_POINTS = setOf(
     0x202A, 0x202B, 0x202C, 0x202D, 0x202E,
     0x2066, 0x2067, 0x2068, 0x2069
 )
+private val INVISIBLE_FORMAT_CODE_POINTS = setOf(
+    0x00AD, 0x034F, 0x180E, 0x200B, 0x2060, 0xFEFF
+)
 
 private fun containsUnsafeDisplayCharacters(value: String): Boolean {
     var offset = 0
     while (offset < value.length) {
         val codePoint = value.codePointAt(offset)
         if (codePoint in BIDI_CONTROL_CODE_POINTS ||
+            codePoint in INVISIBLE_FORMAT_CODE_POINTS ||
             (Character.isISOControl(codePoint) && codePoint != '\n'.code)
         ) return true
         offset += Character.charCount(codePoint)
@@ -118,7 +122,11 @@ sealed interface UniversalCardContent {
     }
 }
 
-/** Actions are identifiers and labels only; they never contain executable code. */
+/**
+ * An emitted request descriptor, not an authorization or approval result.
+ * The receiving ViewModel/integration must revalidate and route it through the owning module's
+ * official action and approval mechanisms; this value must never be executed directly by UI.
+ */
 data class UniversalCardActionIntent(
     val cardId: String,
     val sourceModuleId: String,
@@ -126,6 +134,7 @@ data class UniversalCardActionIntent(
     val requiresApproval: Boolean
 )
 
+/** `available` describes presentation/integration availability only; it is not permission. */
 data class UniversalCardAction(
     val actionId: String,
     val label: String,
@@ -147,7 +156,8 @@ data class UniversalCard(
     val primaryAction: UniversalCardAction? = null,
     val secondaryActions: List<UniversalCardAction> = emptyList(),
     val metadata: Map<String, String> = emptyMap(),
-    val privacyLevel: CardPrivacyLevel = CardPrivacyLevel.L0,
+    /** Conservative default: internal data stays hidden unless explicitly classified. */
+    val privacyLevel: CardPrivacyLevel = CardPrivacyLevel.L1,
     val accessibilityLabel: String,
     val contractVersion: Int = CARD_CONTRACT_VERSION
 )
@@ -269,8 +279,15 @@ object UniversalCardContractValidator {
 
 /** No caller may display above L0 unless a trusted authorization integration is supplied. */
 object CardAccessPolicy {
+    private fun rank(level: CardPrivacyLevel): Int = when (level) {
+        CardPrivacyLevel.L0 -> 0
+        CardPrivacyLevel.L1 -> 1
+        CardPrivacyLevel.L2 -> 2
+        CardPrivacyLevel.L3 -> 3
+    }
+
     fun canDisplay(
         required: CardPrivacyLevel,
         authorizedThrough: CardPrivacyLevel? = CardPrivacyLevel.L0
-    ): Boolean = authorizedThrough != null && required.ordinal <= authorizedThrough.ordinal
+    ): Boolean = authorizedThrough != null && rank(required) <= rank(authorizedThrough)
 }
