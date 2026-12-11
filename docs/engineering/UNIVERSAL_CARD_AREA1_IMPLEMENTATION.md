@@ -7,13 +7,14 @@ Contrato: versão 1
 
 - Contrato tipado único com as nove variantes: SUMMARY, TASK, HABIT, PROJECT, INSIGHT, ALERT, APPROVAL, EVENT e ENTITY.
 - Identificador estável, módulo de origem, título/subtítulo, conteúdo tipado, estado, prioridade, ações declarativas, metadados, classificação de privacidade, rótulo de acessibilidade e versão do contrato.
-- Validador que rejeita identificadores, versões, variantes, ações, metadados e progresso inválidos.
+- Validador que rejeita identificadores, versões, variantes, ações, metadados, progresso e campos textuais inválidos.
+- Limites explícitos para títulos, subtítulos, rótulos, conteúdo, ações e metadados; campos opcionais fornecidos não podem ser vazios ou conter apenas espaços.
 - Classificação L0–L3 e mapeamento compatível sem redução de proteção: PUBLIC→L0, PRIVATE→L2, L3→L3. L1 é a categoria interna nova.
 - Política de apresentação fechada por defeito em L0. Sem integração de autorização confiável, L1, L2 e L3 permanecem ocultos.
 - UI Compose reutilizável em coluna única: até quatro cartões na vista inicial, «Ver todos os cartões» para a lista completa e detalhe individual.
 - Ações representadas apenas por identificadores e intenções tipadas. A UI não executa operações nem contorna mecanismos de aprovação.
 - Quando não é fornecido callback de integração, as ações aparecem como indisponíveis.
-- Teste adicional que constrói e valida conteúdo tipado para cada uma das nove variantes.
+- Testes unitários definidos para as nove variantes, privacidade, mapeamento legado, versão, variante, progresso e limites dos campos.
 
 ## Limites desta Área 1
 
@@ -25,8 +26,8 @@ Contrato: versão 1
 
 ## Validação
 
-- Foi feita revisão estática dos ficheiros do contrato, compatibilidade de privacidade, UI e testes.
-- Foram acrescentados testes unitários para versão, variante, níveis de acesso, mapeamento de privacidade, limites de progresso e validação de conteúdo nas nove variantes.
+- A revisão estática identificou ausência de limites de tamanho em vários campos e aceitação de valores opcionais compostos apenas por espaços; estes pontos foram corrigidos no contrato.
+- Foram acrescentados testes unitários para rejeição de título, subtítulo opcional vazio, rótulo de ação excessivo, metadados excessivos e descrição tipada excessiva.
 - Os testes não foram executados nesta entrega; não houve execução Gradle local nem workflow manual. Portanto, compilação e execução dos testes continuam por confirmar.
 - Acessibilidade e apresentação visual em dispositivo ainda não foram verificadas nesta entrega. Essa verificação pertence à validação desta Área 1, não à implementação de módulos futuros.
 
@@ -34,6 +35,7 @@ Contrato: versão 1
 
 - A UI aplica L0 como limite fixo nesta entrega; não aceita um nível de autorização fornecido pelo chamador. Conteúdo L1–L3 permanece oculto.
 - A UI emite apenas uma intenção tipada; não executa ações. Não há conteúdo privado incluído em notificações, previews, logs ou argumentos de navegação por este componente.
+- Os limites de tamanho reduzem risco de abuso por conteúdo excessivo, mas não substituem a classificação correta de privacidade pelo produtor dos dados.
 - Nenhum mecanismo de autorização, aprovação, auditoria ou execução existente foi alterado.
 
 ## Estado de aceitação

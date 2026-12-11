@@ -1,6 +1,14 @@
 package app.lumiere.lifemanager.cards.domain
 
 private const val CARD_CONTRACT_VERSION = 1
+private const val MAX_TITLE_LENGTH = 160
+private const val MAX_SUBTITLE_LENGTH = 240
+private const val MAX_ACCESSIBILITY_LABEL_LENGTH = 200
+private const val MAX_ACTION_LABEL_LENGTH = 128
+private const val MAX_METADATA_VALUE_LENGTH = 512
+private const val MAX_METADATA_ENTRIES = 32
+private const val MAX_SECONDARY_ACTIONS = 16
+private const val MAX_LONG_CONTENT_LENGTH = 2048
 private val STABLE_ID = Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 
 enum class UniversalCardVariant {
@@ -132,46 +140,100 @@ sealed interface CardContractValidation {
 object UniversalCardContractValidator {
     fun validate(card: UniversalCard): CardContractValidation {
         val errors = mutableListOf<String>()
+
+        fun required(value: String, maxLength: Int, error: String) {
+            if (value.isBlank() || value.length > maxLength) errors += error
+        }
+
+        fun optional(value: String?, maxLength: Int, error: String) {
+            if (value != null && (value.isBlank() || value.length > maxLength)) errors += error
+        }
+
         if (!STABLE_ID.matches(card.stableId)) errors += "INVALID_STABLE_ID"
         if (!STABLE_ID.matches(card.sourceModuleId)) errors += "INVALID_SOURCE_MODULE_ID"
-        if (card.title.isBlank()) errors += "EMPTY_TITLE"
-        if (card.accessibilityLabel.isBlank()) errors += "EMPTY_ACCESSIBILITY_LABEL"
+        required(card.title, MAX_TITLE_LENGTH, "INVALID_TITLE")
+        optional(card.subtitle, MAX_SUBTITLE_LENGTH, "INVALID_SUBTITLE")
+        required(
+            card.accessibilityLabel,
+            MAX_ACCESSIBILITY_LABEL_LENGTH,
+            "INVALID_ACCESSIBILITY_LABEL"
+        )
         if (card.contractVersion != CARD_CONTRACT_VERSION) errors += "UNSUPPORTED_CONTRACT_VERSION"
         if (card.variant != card.content.variant) errors += "CONTENT_VARIANT_MISMATCH"
 
         val actions = listOfNotNull(card.primaryAction) + card.secondaryActions
-        if (actions.any { !STABLE_ID.matches(it.actionId) || it.label.isBlank() }) {
+        if (actions.any {
+                !STABLE_ID.matches(it.actionId) ||
+                    it.label.isBlank() ||
+                    it.label.length > MAX_ACTION_LABEL_LENGTH
+            }
+        ) {
             errors += "INVALID_ACTION_DESCRIPTOR"
         }
         if (actions.map { it.actionId }.distinct().size != actions.size) {
             errors += "DUPLICATE_ACTION_ID"
         }
+        if (card.secondaryActions.size > MAX_SECONDARY_ACTIONS) {
+            errors += "TOO_MANY_SECONDARY_ACTIONS"
+        }
+
         if (card.metadata.keys.any { !STABLE_ID.matches(it) }) {
             errors += "INVALID_METADATA_KEY"
         }
+        if (card.metadata.size > MAX_METADATA_ENTRIES) errors += "TOO_MUCH_METADATA"
+        if (card.metadata.values.any {
+                it.isBlank() || it.length > MAX_METADATA_VALUE_LENGTH
+            }
+        ) {
+            errors += "INVALID_METADATA_VALUE"
+        }
+
         when (val content = card.content) {
             is UniversalCardContent.Summary -> {
-                if (content.primaryValue.isBlank()) errors += "EMPTY_SUMMARY_VALUE"
+                required(content.primaryValue, 256, "INVALID_SUMMARY_VALUE")
+                optional(content.supportingText, 512, "INVALID_SUMMARY_SUPPORTING_TEXT")
                 if (content.progressPercent != null && content.progressPercent !in 0..100) {
                     errors += "INVALID_PROGRESS"
                 }
             }
-            is UniversalCardContent.Task -> if (content.description.isBlank()) errors += "EMPTY_TASK_DESCRIPTION"
-            is UniversalCardContent.Habit -> if (content.description.isBlank() || content.progressLabel.isBlank()) errors += "EMPTY_HABIT_CONTENT"
-            is UniversalCardContent.Project -> {
-                if (content.description.isBlank()) errors += "EMPTY_PROJECT_DESCRIPTION"
-                if (content.progressPercent != null && content.progressPercent !in 0..100) errors += "INVALID_PROGRESS"
+            is UniversalCardContent.Task -> {
+                required(content.description, MAX_LONG_CONTENT_LENGTH, "INVALID_TASK_DESCRIPTION")
+                optional(content.dueLabel, 128, "INVALID_TASK_DUE_LABEL")
+                optional(content.priorityLabel, 128, "INVALID_TASK_PRIORITY_LABEL")
             }
-            is UniversalCardContent.Insight -> if (content.explanation.isBlank()) errors += "EMPTY_INSIGHT"
-            is UniversalCardContent.Alert -> if (content.explanation.isBlank()) errors += "EMPTY_ALERT"
-            is UniversalCardContent.Approval -> if (content.explanation.isBlank()) errors += "EMPTY_APPROVAL"
-            is UniversalCardContent.Event -> if (content.description.isBlank()) errors += "EMPTY_EVENT_DESCRIPTION"
-            is UniversalCardContent.Entity -> if (content.description.isBlank()) errors += "EMPTY_ENTITY_DESCRIPTION"
-        }
-        if (card.secondaryActions.size > 16) errors += "TOO_MANY_SECONDARY_ACTIONS"
-        if (card.metadata.size > 32) errors += "TOO_MUCH_METADATA"
-        if (card.metadata.values.any { it.length > 2048 }) {
-            errors += "METADATA_VALUE_TOO_LONG"
+            is UniversalCardContent.Habit -> {
+                required(content.description, MAX_LONG_CONTENT_LENGTH, "INVALID_HABIT_DESCRIPTION")
+                required(content.progressLabel, 256, "INVALID_HABIT_PROGRESS_LABEL")
+                optional(content.streakLabel, 128, "INVALID_HABIT_STREAK_LABEL")
+            }
+            is UniversalCardContent.Project -> {
+                required(content.description, MAX_LONG_CONTENT_LENGTH, "INVALID_PROJECT_DESCRIPTION")
+                optional(content.stageLabel, 128, "INVALID_PROJECT_STAGE_LABEL")
+                if (content.progressPercent != null && content.progressPercent !in 0..100) {
+                    errors += "INVALID_PROGRESS"
+                }
+            }
+            is UniversalCardContent.Insight -> {
+                required(content.explanation, MAX_LONG_CONTENT_LENGTH, "INVALID_INSIGHT_EXPLANATION")
+                optional(content.recommendation, MAX_LONG_CONTENT_LENGTH, "INVALID_INSIGHT_RECOMMENDATION")
+            }
+            is UniversalCardContent.Alert -> {
+                required(content.explanation, MAX_LONG_CONTENT_LENGTH, "INVALID_ALERT_EXPLANATION")
+                optional(content.impactLabel, 256, "INVALID_ALERT_IMPACT_LABEL")
+            }
+            is UniversalCardContent.Approval -> {
+                required(content.explanation, MAX_LONG_CONTENT_LENGTH, "INVALID_APPROVAL_EXPLANATION")
+                optional(content.requestedBy, 256, "INVALID_APPROVAL_REQUESTED_BY")
+            }
+            is UniversalCardContent.Event -> {
+                required(content.description, MAX_LONG_CONTENT_LENGTH, "INVALID_EVENT_DESCRIPTION")
+                optional(content.dateTimeLabel, 128, "INVALID_EVENT_DATETIME_LABEL")
+                optional(content.locationLabel, 256, "INVALID_EVENT_LOCATION_LABEL")
+            }
+            is UniversalCardContent.Entity -> {
+                required(content.description, MAX_LONG_CONTENT_LENGTH, "INVALID_ENTITY_DESCRIPTION")
+                optional(content.typeLabel, 128, "INVALID_ENTITY_TYPE_LABEL")
+            }
         }
 
         return if (errors.isEmpty()) CardContractValidation.Valid

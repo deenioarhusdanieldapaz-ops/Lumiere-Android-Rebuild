@@ -4,6 +4,7 @@ import app.lumiere.lifemanager.cards.domain.CardAccessPolicy
 import app.lumiere.lifemanager.cards.domain.CardContractValidation
 import app.lumiere.lifemanager.cards.domain.CardPrivacyLevel
 import app.lumiere.lifemanager.cards.domain.UniversalCard
+import app.lumiere.lifemanager.cards.domain.UniversalCardAction
 import app.lumiere.lifemanager.cards.domain.UniversalCardContent
 import app.lumiere.lifemanager.cards.domain.UniversalCardContractValidator
 import app.lumiere.lifemanager.cards.domain.UniversalCardVariant
@@ -31,6 +32,12 @@ class UniversalCardContractTest {
         contractVersion = version
     )
 
+    private fun assertInvalid(card: UniversalCard, reason: String) {
+        val result = UniversalCardContractValidator.validate(card)
+        assertTrue(result is CardContractValidation.Invalid)
+        assertTrue((result as CardContractValidation.Invalid).reasons.contains(reason))
+    }
+
     @Test
     fun acceptsValidSummaryContract() {
         assertEquals(CardContractValidation.Valid, UniversalCardContractValidator.validate(card()))
@@ -38,16 +45,12 @@ class UniversalCardContractTest {
 
     @Test
     fun rejectsUnsupportedContractVersion() {
-        val result = UniversalCardContractValidator.validate(card(version = 99))
-        assertTrue(result is CardContractValidation.Invalid)
-        assertTrue((result as CardContractValidation.Invalid).reasons.contains("UNSUPPORTED_CONTRACT_VERSION"))
+        assertInvalid(card(version = 99), "UNSUPPORTED_CONTRACT_VERSION")
     }
 
     @Test
     fun rejectsContentVariantMismatch() {
-        val result = UniversalCardContractValidator.validate(card(variant = UniversalCardVariant.TASK))
-        assertTrue(result is CardContractValidation.Invalid)
-        assertTrue((result as CardContractValidation.Invalid).reasons.contains("CONTENT_VARIANT_MISMATCH"))
+        assertInvalid(card(variant = UniversalCardVariant.TASK), "CONTENT_VARIANT_MISMATCH")
     }
 
     @Test
@@ -97,10 +100,42 @@ class UniversalCardContractTest {
 
     @Test
     fun rejectsProgressOutsideZeroToOneHundred() {
-        val invalid = card(content = UniversalCardContent.Summary("12", progressPercent = 101))
-        val result = UniversalCardContractValidator.validate(invalid)
-        assertTrue(result is CardContractValidation.Invalid)
-        assertTrue((result as CardContractValidation.Invalid).reasons.contains("INVALID_PROGRESS"))
+        assertInvalid(
+            card(content = UniversalCardContent.Summary("12", progressPercent = 101)),
+            "INVALID_PROGRESS"
+        )
+    }
+
+    @Test
+    fun rejectsOverlongTitle() {
+        assertInvalid(card().copy(title = "x".repeat(161)), "INVALID_TITLE")
+    }
+
+    @Test
+    fun rejectsWhitespaceOnlyOptionalSubtitle() {
+        assertInvalid(card().copy(subtitle = "   "), "INVALID_SUBTITLE")
+    }
+
+    @Test
+    fun rejectsOverlongActionLabel() {
+        val action = UniversalCardAction("open", "x".repeat(129), available = true)
+        assertInvalid(card().copy(primaryAction = action), "INVALID_ACTION_DESCRIPTOR")
+    }
+
+    @Test
+    fun rejectsOverlongMetadataValue() {
+        assertInvalid(
+            card().copy(metadata = mapOf("origin" to "x".repeat(513))),
+            "INVALID_METADATA_VALUE"
+        )
+    }
+
+    @Test
+    fun rejectsOverlongTypedContent() {
+        assertInvalid(
+            card(content = UniversalCardContent.Task("x".repeat(2049))),
+            "INVALID_TASK_DESCRIPTION"
+        )
     }
 
     @Test
