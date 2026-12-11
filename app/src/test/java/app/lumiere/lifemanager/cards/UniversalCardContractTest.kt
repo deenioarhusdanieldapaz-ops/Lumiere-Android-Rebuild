@@ -3,6 +3,7 @@ package app.lumiere.lifemanager.cards
 import app.lumiere.lifemanager.cards.domain.CardAccessPolicy
 import app.lumiere.lifemanager.cards.domain.CardContractValidation
 import app.lumiere.lifemanager.cards.domain.CardPrivacyLevel
+import app.lumiere.lifemanager.cards.domain.PublicCardFeed
 import app.lumiere.lifemanager.cards.domain.UniversalCard
 import app.lumiere.lifemanager.cards.domain.UniversalCardAction
 import app.lumiere.lifemanager.cards.domain.UniversalCardContent
@@ -50,6 +51,21 @@ class UniversalCardContractTest {
         )
         assertEquals(CardPrivacyLevel.L1, cardWithoutPrivacyArgument.privacyLevel)
         assertFalse(CardAccessPolicy.canDisplay(cardWithoutPrivacyArgument.privacyLevel))
+    }
+
+    @Test
+    fun publicFeedFiltersPrivateCardsBeforeUiDelivery() {
+        val publicCard = card(privacy = CardPrivacyLevel.L0)
+        val internalCard = card(privacy = CardPrivacyLevel.L1).copy(stableId = "internal")
+        val privateCard = card(privacy = CardPrivacyLevel.L2).copy(stableId = "private")
+        val restrictedCard = card(privacy = CardPrivacyLevel.L3).copy(stableId = "restricted")
+
+        val feed = PublicCardFeed.from(
+            listOf(publicCard, internalCard, privateCard, restrictedCard)
+        )
+
+        assertEquals(listOf("card-1"), feed.cards.map { it.stableId })
+        assertTrue(feed.cards.all { it.privacyLevel == CardPrivacyLevel.L0 })
     }
 
     @Test
@@ -214,13 +230,13 @@ class UniversalCardContractTest {
 
     @Test
     fun rejectsZeroWidthSpaceInTitle() {
-        assertInvalid(card().copy(title = "Re\\u200Bsumo"), "INVALID_TITLE")
+        assertInvalid(card().copy(title = "Re\u200Bsumo"), "INVALID_TITLE")
     }
 
     @Test
     fun rejectsWordJoinerInMetadata() {
         assertInvalid(
-            card().copy(metadata = mapOf("origin" to "private\\u2060value")),
+            card().copy(metadata = mapOf("origin" to "private\u2060value")),
             "INVALID_METADATA_VALUE"
         )
     }
