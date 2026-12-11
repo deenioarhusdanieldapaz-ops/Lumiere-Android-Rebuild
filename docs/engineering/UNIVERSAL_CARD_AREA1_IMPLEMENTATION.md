@@ -13,6 +13,7 @@ Contrato: versão 1
 - Os cartões apresentam uma pré-visualização limitada a 240 pontos de código, com reticências quando necessário. A página de detalhe apresenta o resumo estruturado e, quando fornecido, `detailsText` integral, com deslocamento vertical; não há truncagem silenciosa do texto completo.
 - Se `detailsText` exceder o limite, o contrato é rejeitado com `INVALID_DETAILS_TEXT`; o conteúdo não é cortado, transferido nem guardado automaticamente noutro local. O produtor tem de corrigir ou dividir o conteúdo de forma explícita.
 - Os limites textuais são contados em pontos de código Unicode, não em unidades UTF-16, para evitar contar emojis suplementares como dois caracteres.
+- Revisão estática de contraste da paleta sobre Noir: Ivory e Gold mantêm contraste elevado; Bronze foi ajustado para `#9F7A50` (aproximadamente 4,87:1), acima do mínimo WCAG AA de 4,5:1 para texto normal. Botões principais usam fundo Gold/texto Noir; botões de texto usam Gold explicitamente, evitando depender de cores de tema não especificadas.
 - Classificação L0–L3 e mapeamento compatível sem redução de proteção: PUBLIC→L0, PRIVATE→L2, L3→L3. L1 é a categoria interna nova.
 - Política de apresentação fechada por defeito em L0. Sem integração de autorização confiável, L1, L2 e L3 permanecem ocultos.
 - UI Compose reutilizável em coluna única: até quatro cartões na vista inicial, «Ver todos os cartões» para a lista completa e detalhe individual. Cartões públicos com identificadores duplicados na mesma lista são excluídos para evitar seleção ambígua.

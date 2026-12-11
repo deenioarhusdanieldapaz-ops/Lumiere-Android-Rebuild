@@ -16,6 +16,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +40,7 @@ import app.lumiere.lifemanager.cards.domain.CardContractValidation
 private val Noir = Color(0xFF101010)
 private val Ivory = Color(0xFFF2EBDD)
 private val Gold = Color(0xFFC5A46D)
-private val Bronze = Color(0xFF8D6B43)
+private val Bronze = Color(0xFF9F7A50)
 
 @Composable
 fun UniversalCardHub(
@@ -96,14 +97,23 @@ fun UniversalCardHub(
                 visibleCards.forEach { card ->
                     UniversalCardTile(card, onOpen = { selectedCardId = card.stableId })
                 }
-                TextButton(onClick = { showAll = false }) { Text("Voltar") }
+                TextButton(
+                    onClick = { showAll = false },
+                    colors = TextButtonDefaults.textButtonColors(contentColor = Gold)
+                ) { Text("Voltar") }
             }
             else -> {
                 visibleCards.take(4).forEach { card ->
                     UniversalCardTile(card, onOpen = { selectedCardId = card.stableId })
                 }
                 if (visibleCards.size > 4) {
-                    Button(onClick = { showAll = true }) {
+                    Button(
+                        onClick = { showAll = true },
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = Gold,
+                            contentColor = Noir
+                        )
+                    ) {
                         Text("Ver todos os cartões")
                     }
                 }
@@ -165,7 +175,14 @@ private fun CardDetail(
         }
         card.primaryAction?.let { action ->
             if (action.available && onAction != null) {
-                Button(onClick = { onAction?.invoke(action) }, modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = { onAction?.invoke(action) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = Gold,
+                        contentColor = Noir
+                    )
+                ) {
                     Text(action.label)
                 }
             } else {
@@ -174,12 +191,18 @@ private fun CardDetail(
         }
         card.secondaryActions.forEach { action ->
             if (action.available && onAction != null) {
-                TextButton(onClick = { onAction?.invoke(action) }) { Text(action.label) }
+                TextButton(
+                    onClick = { onAction?.invoke(action) },
+                    colors = TextButtonDefaults.textButtonColors(contentColor = Gold)
+                ) { Text(action.label) }
             } else {
                 Text(action.label + " — indisponível", color = Bronze)
             }
         }
-        TextButton(onClick = onBack) { Text("Voltar") }
+        TextButton(
+            onClick = onBack,
+            colors = TextButtonDefaults.textButtonColors(contentColor = Gold)
+        ) { Text("Voltar") }
     }
 }
 
