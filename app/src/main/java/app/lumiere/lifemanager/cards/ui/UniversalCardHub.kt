@@ -133,7 +133,10 @@ private fun UniversalCardTile(card: UniversalCard, onOpen: () -> Unit) {
             }
             card.subtitle?.let { Text(it, color = Bronze) }
             Text(card.variant.name, color = Gold, style = MaterialTheme.typography.labelSmall)
-            Text(contentSummary(card.content), color = Ivory)
+            Text(previewContentSummary(card.content), color = Ivory)
+            if (card.detailsText != null) {
+                Text("Texto completo disponível no detalhe", color = Bronze, style = MaterialTheme.typography.labelSmall)
+            }
             Text("Estado: ${card.state} · Prioridade: ${card.priority}", color = Bronze)
         }
     }
@@ -149,6 +152,10 @@ private fun CardDetail(
         Text(card.title, color = Ivory, style = MaterialTheme.typography.titleLarge)
         card.subtitle?.let { Text(it, color = Bronze) }
         Text(contentSummary(card.content), color = Ivory)
+        card.detailsText?.let { fullText ->
+            Text("Detalhes completos", color = Gold, style = MaterialTheme.typography.titleMedium)
+            Text(fullText, color = Ivory)
+        }
         Text("Módulo: ${card.sourceModuleId}", color = Bronze)
         Text("Estado: ${card.state}", color = Ivory)
         Text("Prioridade: ${card.priority}", color = Ivory)
@@ -174,6 +181,16 @@ private fun CardDetail(
         }
         TextButton(onClick = onBack) { Text("Voltar") }
     }
+}
+
+private const val CARD_PREVIEW_CODE_POINTS = 240
+
+private fun previewContentSummary(content: UniversalCardContent): String {
+    val full = contentSummary(content)
+    val count = full.codePointCount(0, full.length)
+    if (count <= CARD_PREVIEW_CODE_POINTS) return full
+    val end = full.offsetByCodePoints(0, CARD_PREVIEW_CODE_POINTS)
+    return full.substring(0, end) + "…"
 }
 
 private fun contentSummary(content: UniversalCardContent): String =

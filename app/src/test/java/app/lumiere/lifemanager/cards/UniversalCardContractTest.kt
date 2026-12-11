@@ -139,6 +139,31 @@ class UniversalCardContractTest {
     }
 
     @Test
+    fun acceptsFullDetailsWithinLimit() {
+        val fullText = "x".repeat(16_384)
+        assertEquals(
+            CardContractValidation.Valid,
+            UniversalCardContractValidator.validate(card().copy(detailsText = fullText))
+        )
+    }
+
+    @Test
+    fun rejectsFullDetailsBeyondLimitWithoutTruncating() {
+        val fullText = "x".repeat(16_385)
+        assertInvalid(card().copy(detailsText = fullText), "INVALID_DETAILS_TEXT")
+        assertEquals(16_385, card().copy(detailsText = fullText).detailsText?.length)
+    }
+
+    @Test
+    fun countsUnicodeCodePointsForTextLimits() {
+        val validSupplementaryCharacters = "😀".repeat(160)
+        assertEquals(
+            CardContractValidation.Valid,
+            UniversalCardContractValidator.validate(card().copy(title = validSupplementaryCharacters))
+        )
+    }
+
+    @Test
     fun mapsLegacyNotificationPrivacyWithoutDowngrade() {
         assertEquals(CardPrivacyLevel.L0, NotificationPrivacyLevel.PUBLIC.toUniversalCardPrivacyLevel())
         assertEquals(CardPrivacyLevel.L2, NotificationPrivacyLevel.PRIVATE.toUniversalCardPrivacyLevel())
