@@ -48,8 +48,14 @@ private val CardSurface = Color(0xFF141414)
 private val CardBorder = Color(0xFF34302A)
 
 /**
- * [cards] is observable. Producers must publish a new list and new nested collections
- * through the State when data or privacy classifications change; in-place mutation is unsupported.
+ * [cards] is observable. Producers must classify and filter to L0 before passing data to this
+ * presentation boundary, and publish new lists/collections through State when data changes.
+ * In-place mutation is unsupported. The L0 check below is defense in depth, not the first
+ * confidentiality boundary.
+ *
+ * [onActionRequested] must only forward the typed intent to the owning ViewModel/integration.
+ * That receiver must revalidate permission and approval through official mechanisms. This
+ * callback is not itself an authorization boundary and must never execute the operation directly.
  */
 @Composable
 fun UniversalCardHub(
@@ -57,8 +63,13 @@ fun UniversalCardHub(
     modifier: Modifier = Modifier,
     onActionRequested: ((UniversalCardActionIntent) -> Unit)? = null
 ) {
-    // Snapshot nested collections so this composition reads a stable view of each published value.
-    val cardSnapshot = cards.value.map { card ->
+    // Minimize data entering presentation snapshots: private cards are not copied or rendered.
+    // Producers must still filter before this composable; this is only a second L0 guard.
+    val publicInputCards = cards.value.filter {
+        CardAccessPolicy.canDisplay(it.privacyLevel, CardPrivacyLevel.L0)
+    }
+    // Snapshot nested collections so this composition reads a stable view of each public value.
+    val cardSnapshot = publicInputCards.map { card ->
         card.copy(
             secondaryActions = card.secondaryActions.toList(),
             metadata = card.metadata.toMap()
@@ -67,8 +78,7 @@ fun UniversalCardHub(
     // Revalidate every published snapshot; never cache privacy or contract decisions.
     val visibleCards = run {
         val validPublicCards = cardSnapshot.filter {
-            UniversalCardContractValidator.validate(it) == CardContractValidation.Valid &&
-                CardAccessPolicy.canDisplay(it.privacyLevel, CardPrivacyLevel.L0)
+            UniversalCardContractValidator.validate(it) == CardContractValidation.Valid
         }
         val duplicateIds = validPublicCards
             .groupingBy { it.stableId }
