@@ -8,10 +8,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,13 +29,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.lumiere.lifemanager.cards.domain.CardAccessPolicy
 import app.lumiere.lifemanager.cards.domain.CardPrivacyLevel
+import app.lumiere.lifemanager.cards.domain.CardContractValidation
 import app.lumiere.lifemanager.cards.domain.PublicCardFeed
 import app.lumiere.lifemanager.cards.domain.UniversalCard
 import app.lumiere.lifemanager.cards.domain.UniversalCardAction
 import app.lumiere.lifemanager.cards.domain.UniversalCardActionIntent
 import app.lumiere.lifemanager.cards.domain.UniversalCardContent
 import app.lumiere.lifemanager.cards.domain.UniversalCardContractValidator
-import app.lumiere.lifemanager.cards.domain.CardContractValidation
+import app.lumiere.lifemanager.cards.domain.UniversalCardVariant
 
 private val Noir = Color(0xFF101010)
 private val Ivory = Color(0xFFF2EBDD)
@@ -43,6 +44,32 @@ private val Gold = Color(0xFFC5A46D)
 private val Bronze = Color(0xFF9F7A50)
 private val CardSurface = Color(0xFF141414)
 private val CardBorder = Color(0xFF34302A)
+
+/** Typed destinations keep each card variant routed to its own future module. */
+private enum class CardDestination(val title: String) {
+    SUMMARY("Indicadores"),
+    TASKS("Tarefas"),
+    HABITS("Hábitos"),
+    PROJECTS("Projetos"),
+    INSIGHTS("Recomendações"),
+    ALERTS("Centro de alertas"),
+    APPROVALS("Aprovações"),
+    EVENTS("Agenda"),
+    ENTITIES("Elementos")
+}
+
+private fun destinationFor(variant: UniversalCardVariant): CardDestination =
+    when (variant) {
+        UniversalCardVariant.SUMMARY -> CardDestination.SUMMARY
+        UniversalCardVariant.TASK -> CardDestination.TASKS
+        UniversalCardVariant.HABIT -> CardDestination.HABITS
+        UniversalCardVariant.PROJECT -> CardDestination.PROJECTS
+        UniversalCardVariant.INSIGHT -> CardDestination.INSIGHTS
+        UniversalCardVariant.ALERT -> CardDestination.ALERTS
+        UniversalCardVariant.APPROVAL -> CardDestination.APPROVALS
+        UniversalCardVariant.EVENT -> CardDestination.EVENTS
+        UniversalCardVariant.ENTITY -> CardDestination.ENTITIES
+    }
 
 /**
  * [cards] is an observable, privacy-filtered PublicCardFeed. Producers must construct it with
@@ -60,12 +87,9 @@ fun UniversalCardHub(
     modifier: Modifier = Modifier,
     onActionRequested: ((UniversalCardActionIntent) -> Unit)? = null
 ) {
-    // The feed constructor has already filtered and snapshotted L0 cards before UI delivery.
-    // Recheck the classification here to defend against stale or incorrectly retained objects.
     val cardSnapshot = cards.value.cards.filter {
         CardAccessPolicy.canDisplay(it.privacyLevel, CardPrivacyLevel.L0)
     }
-    // Revalidate every published snapshot; never cache privacy or contract decisions.
     val visibleCards = run {
         val validPublicCards = cardSnapshot.filter {
             UniversalCardContractValidator.validate(it) == CardContractValidation.Valid
@@ -77,8 +101,10 @@ fun UniversalCardHub(
             .keys
         validPublicCards.filter { it.stableId !in duplicateIds }
     }
+
     var showAll by remember { mutableStateOf(false) }
     var selectedCardId by remember { mutableStateOf<String?>(null) }
+    var selectedDestination by remember { mutableStateOf<CardDestination?>(null) }
     val selected = visibleCards.firstOrNull { it.stableId == selectedCardId }
 
     Column(
@@ -87,6 +113,7 @@ fun UniversalCardHub(
     ) {
         Text(
             text = when {
+                selectedDestination != null -> selectedDestination!!.title
                 selected != null -> "Detalhe do cartão"
                 showAll -> "Todos os cartões"
                 else -> "Lumière"
@@ -97,23 +124,35 @@ fun UniversalCardHub(
         )
 
         when {
+            selectedDestination != null -> {
+                CardDestinationPage(
+                    destination = selectedDestination!!,
+                    onBack = { selectedDestination = null }
+                )
+            }
             selected != null -> {
                 CardDetail(
                     selected,
                     onBack = { selectedCardId = null },
-                    onAction = onActionRequested?.let { callback -> { action -> callback(
-                        UniversalCardActionIntent(
-                            cardId = selected.stableId,
-                            sourceModuleId = selected.sourceModuleId,
-                            actionId = action.actionId,
-                            requiresApproval = action.requiresApproval
+                    onAction = onActionRequested?.let { callback -> { action ->
+                        callback(
+                            UniversalCardActionIntent(
+                                cardId = selected.stableId,
+                                sourceModuleId = selected.sourceModuleId,
+                                actionId = action.actionId,
+                                requiresApproval = action.requiresApproval
+                            )
                         )
-                    ) } }
+                    } }
                 )
             }
             showAll -> {
                 visibleCards.forEach { card ->
-                    UniversalCardTile(card, onOpen = { selectedCardId = card.stableId })
+                    UniversalCardTile(
+                        card = card,
+                        onNavigate = { selectedDestination = destinationFor(card.variant) },
+                        onOpenDetails = { selectedCardId = card.stableId }
+                    )
                 }
                 Button(
                     onClick = { showAll = false },
@@ -125,7 +164,11 @@ fun UniversalCardHub(
             }
             else -> {
                 visibleCards.take(4).forEach { card ->
-                    UniversalCardTile(card, onOpen = { selectedCardId = card.stableId })
+                    UniversalCardTile(
+                        card = card,
+                        onNavigate = { selectedDestination = destinationFor(card.variant) },
+                        onOpenDetails = { selectedCardId = card.stableId }
+                    )
                 }
                 if (visibleCards.size > 4) {
                     Button(
@@ -139,7 +182,7 @@ fun UniversalCardHub(
                     }
                 }
                 if (visibleCards.isEmpty()) {
-                    Text("Não existem cartões públicos disponíveis.")
+                    EmptyCardPlaceholder()
                 }
             }
         }
@@ -147,31 +190,127 @@ fun UniversalCardHub(
 }
 
 @Composable
-private fun UniversalCardTile(card: UniversalCard, onOpen: () -> Unit) {
+private fun EmptyCardPlaceholder() {
     Card(
-        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen)
-            .semantics {
-                contentDescription = "${isolateForDisplay(card.accessibilityLabel)}. ${isolateForDisplay(card.title)}. ${variantLabel(card.variant)}. Estado: ${stateLabel(card.state)}. Prioridade: ${priorityLabel(card.priority)}. Abrir cartão."
-            },
+        modifier = Modifier.fillMaxWidth(),
         border = BorderStroke(1.dp, CardBorder),
         colors = CardDefaults.cardColors(containerColor = CardSurface)
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Text(isolateForDisplay(card.title), color = Ivory, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-                Spacer(modifier = Modifier.weight(1f))
-                Text("›", color = Gold, style = MaterialTheme.typography.titleLarge)
+            Text(
+                "Cartão disponível",
+                color = Ivory,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() }
+            )
+            Text(
+                "Aguardando conteúdo real dos módulos.",
+                color = Bronze
+            )
+        }
+    }
+}
+
+@Composable
+private fun CardDestinationPage(
+    destination: CardDestination,
+    onBack: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(1.dp, CardBorder),
+        colors = CardDefaults.cardColors(containerColor = CardSurface)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                destination.title,
+                color = Ivory,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() }
+            )
+            Text(
+                "Esta área ainda não está integrada.",
+                color = Gold
+            )
+            Text(
+                "O destino de navegação está preparado. O conteúdo e as operações reais só estarão disponíveis quando o módulo correspondente for implementado.",
+                color = Bronze
+            )
+            Button(
+                onClick = onBack,
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = Color.Transparent,
+                    contentColor = Gold
+                )
+            ) { Text("Voltar") }
+        }
+    }
+}
+
+@Composable
+private fun UniversalCardTile(
+    card: UniversalCard,
+    onNavigate: () -> Unit,
+    onOpenDetails: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(1.dp, CardBorder),
+        colors = CardDefaults.cardColors(containerColor = CardSurface)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(role = Role.Button, onClick = onNavigate)
+                    .semantics {
+                        contentDescription = "${isolateForDisplay(card.accessibilityLabel)}. ${isolateForDisplay(card.title)}. ${variantLabel(card.variant)}. Abrir área correspondente."
+                    }
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    isolateForDisplay(card.title),
+                    color = Ivory,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() }
+                )
+                card.subtitle?.let { Text(isolateForDisplay(it), color = Bronze) }
+                Text(
+                    variantLabel(card.variant),
+                    color = Gold,
+                    style = MaterialTheme.typography.labelSmall
+                )
+                Text(isolateForDisplay(previewContentSummary(card.content)), color = Ivory)
+                if (card.detailsText != null) {
+                    Text(
+                        "Texto completo disponível nos detalhes",
+                        color = Bronze,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                Text(
+                    "Estado: ${stateLabel(card.state)} · Prioridade: ${priorityLabel(card.priority)}",
+                    color = Bronze
+                )
             }
-            card.subtitle?.let { Text(isolateForDisplay(it), color = Bronze) }
-            Text(variantLabel(card.variant), color = Gold, style = MaterialTheme.typography.labelSmall)
-            Text(isolateForDisplay(previewContentSummary(card.content)), color = Ivory)
-            if (card.detailsText != null) {
-                Text("Texto completo disponível no detalhe", color = Bronze, style = MaterialTheme.typography.labelSmall)
+            IconButton(
+                onClick = onOpenDetails,
+                modifier = Modifier.semantics {
+                    contentDescription = "Abrir detalhes de ${isolateForDisplay(card.title)}"
+                }
+            ) {
+                Text("›", color = Gold, style = MaterialTheme.typography.headlineMedium)
             }
-            Text("Estado: ${stateLabel(card.state)} · Prioridade: ${priorityLabel(card.priority)}", color = Bronze)
         }
     }
 }
@@ -187,66 +326,70 @@ private fun CardDetail(
         border = BorderStroke(1.dp, CardBorder),
         colors = CardDefaults.cardColors(containerColor = CardSurface)
     ) {
-      Column(
-        modifier = Modifier.fillMaxWidth().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-      ) {
-        Text(isolateForDisplay(card.title), color = Ivory, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-        card.subtitle?.let { Text(isolateForDisplay(it), color = Bronze) }
-        Text(isolateForDisplay(contentSummary(card.content)), color = Ivory)
-        card.detailsText?.let { fullText ->
-            Text("Detalhes completos", color = Gold, style = MaterialTheme.typography.titleMedium)
-            Text(isolateForDisplay(fullText), color = Ivory)
-        }
-        Text("Módulo: ${isolateForDisplay(card.sourceModuleId)}", color = Bronze)
-        Text("Estado: ${stateLabel(card.state)}", color = Ivory)
-        Text("Prioridade: ${priorityLabel(card.priority)}", color = Ivory)
-        Text("Privacidade: ${card.privacyLevel}", color = Gold)
-        card.metadata.forEach { (key, value) ->
-            Text("${isolateForDisplay(key)}: ${isolateForDisplay(value)}", color = Ivory)
-        }
-        card.primaryAction?.let { action ->
-            val enabled = action.available && onAction != null
-            Button(
-                enabled = enabled,
-                onClick = { onAction?.invoke(action) },
-                modifier = Modifier.fillMaxWidth(),
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                    containerColor = Gold,
-                    contentColor = Noir
-                )
-            ) {
-                Text(isolateForDisplay(actionDisplayLabel(action, enabled)))
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                isolateForDisplay(card.title),
+                color = Ivory,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() }
+            )
+            card.subtitle?.let { Text(isolateForDisplay(it), color = Bronze) }
+            Text(isolateForDisplay(contentSummary(card.content)), color = Ivory)
+            card.detailsText?.let { fullText ->
+                Text("Detalhes completos", color = Gold, style = MaterialTheme.typography.titleMedium)
+                Text(isolateForDisplay(fullText), color = Ivory)
             }
-        }
-        card.secondaryActions.forEach { action ->
-            val enabled = action.available && onAction != null
+            Text("Módulo: ${isolateForDisplay(card.sourceModuleId)}", color = Bronze)
+            Text("Estado: ${stateLabel(card.state)}", color = Ivory)
+            Text("Prioridade: ${priorityLabel(card.priority)}", color = Ivory)
+            Text("Privacidade: ${card.privacyLevel}", color = Gold)
+            card.metadata.forEach { (key, value) ->
+                Text("${isolateForDisplay(key)}: ${isolateForDisplay(value)}", color = Ivory)
+            }
+            card.primaryAction?.let { action ->
+                val enabled = action.available && onAction != null
+                Button(
+                    enabled = enabled,
+                    onClick = { onAction?.invoke(action) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = Gold,
+                        contentColor = Noir
+                    )
+                ) {
+                    Text(isolateForDisplay(actionDisplayLabel(action, enabled)))
+                }
+            }
+            card.secondaryActions.forEach { action ->
+                val enabled = action.available && onAction != null
+                Button(
+                    enabled = enabled,
+                    onClick = { onAction?.invoke(action) },
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = Gold,
+                        disabledContainerColor = Color.Transparent,
+                        disabledContentColor = Bronze
+                    )
+                ) {
+                    Text(isolateForDisplay(actionDisplayLabel(action, enabled)))
+                }
+            }
             Button(
-                enabled = enabled,
-                onClick = { onAction?.invoke(action) },
+                onClick = onBack,
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                     containerColor = Color.Transparent,
-                    contentColor = Gold,
-                    disabledContainerColor = Color.Transparent,
-                    disabledContentColor = Bronze
+                    contentColor = Gold
                 )
-            ) {
-                Text(isolateForDisplay(actionDisplayLabel(action, enabled)))
-            }
+            ) { Text("Voltar") }
         }
-        Button(
-            onClick = onBack,
-            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                containerColor = Color.Transparent,
-                contentColor = Gold
-            )
-        ) { Text("Voltar") }
-      }
     }
 }
 
-
-private fun isolateForDisplay(value: String): String = "\u2068$value\u2069"
+private fun isolateForDisplay(value: String): String = "⁨$value⁩"
 
 private fun actionDisplayLabel(action: UniversalCardAction, enabled: Boolean): String = buildString {
     append(action.label)
@@ -254,17 +397,17 @@ private fun actionDisplayLabel(action: UniversalCardAction, enabled: Boolean): S
     if (!enabled) append(" — indisponível")
 }
 
-private fun variantLabel(value: app.lumiere.lifemanager.cards.domain.UniversalCardVariant): String =
+private fun variantLabel(value: UniversalCardVariant): String =
     when (value) {
-        app.lumiere.lifemanager.cards.domain.UniversalCardVariant.SUMMARY -> "Resumo"
-        app.lumiere.lifemanager.cards.domain.UniversalCardVariant.TASK -> "Tarefa"
-        app.lumiere.lifemanager.cards.domain.UniversalCardVariant.HABIT -> "Hábito"
-        app.lumiere.lifemanager.cards.domain.UniversalCardVariant.PROJECT -> "Projeto"
-        app.lumiere.lifemanager.cards.domain.UniversalCardVariant.INSIGHT -> "Perspetiva"
-        app.lumiere.lifemanager.cards.domain.UniversalCardVariant.ALERT -> "Alerta"
-        app.lumiere.lifemanager.cards.domain.UniversalCardVariant.APPROVAL -> "Aprovação"
-        app.lumiere.lifemanager.cards.domain.UniversalCardVariant.EVENT -> "Evento"
-        app.lumiere.lifemanager.cards.domain.UniversalCardVariant.ENTITY -> "Elemento"
+        UniversalCardVariant.SUMMARY -> "Resumo"
+        UniversalCardVariant.TASK -> "Tarefa"
+        UniversalCardVariant.HABIT -> "Hábito"
+        UniversalCardVariant.PROJECT -> "Projeto"
+        UniversalCardVariant.INSIGHT -> "Perspetiva"
+        UniversalCardVariant.ALERT -> "Alerta"
+        UniversalCardVariant.APPROVAL -> "Aprovação"
+        UniversalCardVariant.EVENT -> "Evento"
+        UniversalCardVariant.ENTITY -> "Elemento"
     }
 
 private fun stateLabel(value: app.lumiere.lifemanager.cards.domain.CardState): String =
