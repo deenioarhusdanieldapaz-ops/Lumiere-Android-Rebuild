@@ -16,8 +16,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -119,9 +117,12 @@ fun UniversalCardHub(
                 visibleCards.forEach { card ->
                     UniversalCardTile(card, onOpen = { selectedCardId = card.stableId })
                 }
-                TextButton(
+                Button(
                     onClick = { showAll = false },
-                    colors = TextButtonDefaults.textButtonColors(contentColor = Gold)
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = Gold
+                    )
                 ) { Text("Voltar") }
             }
             else -> {
@@ -222,17 +223,25 @@ private fun CardDetail(
         }
         card.secondaryActions.forEach { action ->
             val enabled = action.available && onAction != null
-            TextButton(
+            Button(
                 enabled = enabled,
                 onClick = { onAction?.invoke(action) },
-                colors = TextButtonDefaults.textButtonColors(contentColor = Gold)
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = Color.Transparent,
+                    contentColor = Gold,
+                    disabledContainerColor = Color.Transparent,
+                    disabledContentColor = Bronze
+                )
             ) {
                 Text(isolateForDisplay(actionDisplayLabel(action, enabled)))
             }
         }
-        TextButton(
+        Button(
             onClick = onBack,
-            colors = TextButtonDefaults.textButtonColors(contentColor = Gold)
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                containerColor = Color.Transparent,
+                contentColor = Gold
+            )
         ) { Text("Voltar") }
       }
     }
