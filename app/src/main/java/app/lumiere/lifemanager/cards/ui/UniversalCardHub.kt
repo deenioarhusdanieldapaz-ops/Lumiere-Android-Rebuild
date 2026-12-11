@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -111,7 +112,7 @@ fun UniversalCardHub(
 @Composable
 private fun UniversalCardTile(card: UniversalCard, onOpen: () -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)
+        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen)
             .semantics { contentDescription = card.accessibilityLabel },
         colors = CardDefaults.cardColors(containerColor = Noir)
     ) {
@@ -151,7 +152,7 @@ private fun CardDetail(
         }
         card.primaryAction?.let { action ->
             if (action.available && onAction != null) {
-                Button(onClick = { onAction(action) }, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { onAction?.invoke(action) }, modifier = Modifier.fillMaxWidth()) {
                     Text(action.label)
                 }
             } else {
@@ -160,7 +161,7 @@ private fun CardDetail(
         }
         card.secondaryActions.forEach { action ->
             if (action.available && onAction != null) {
-                TextButton(onClick = { onAction(action) }) { Text(action.label) }
+                TextButton(onClick = { onAction?.invoke(action) }) { Text(action.label) }
             } else {
                 Text(action.label + " — indisponível", color = Bronze)
             }
