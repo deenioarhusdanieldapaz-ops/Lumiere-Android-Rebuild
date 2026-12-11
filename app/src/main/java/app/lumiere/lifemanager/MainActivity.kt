@@ -28,7 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.lumiere.lifemanager.cards.domain.PublicCardFeed
-import app.lumiere.lifemanager.cards.ui.CardDemoData
+import app.lumiere.lifemanager.cards.domain.UniversalCard
 import app.lumiere.lifemanager.cards.ui.UniversalCardHub
 import app.lumiere.lifemanager.security.BiometricKeyInvalidatedException
 import app.lumiere.lifemanager.security.BiometricKeyManagement
@@ -84,8 +84,8 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val scope = rememberCoroutineScope()
-            val demoFeed = remember {
-                mutableStateOf(PublicCardFeed.from(CardDemoData.cards))
+            val cardFeed = remember {
+                mutableStateOf(PublicCardFeed.from(emptyList<UniversalCard>()))
             }
 
             MaterialTheme {
@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         UniversalCardHub(
-                            cards = demoFeed,
+                            cards = cardFeed,
                             modifier = Modifier.fillMaxWidth()
                         )
 
