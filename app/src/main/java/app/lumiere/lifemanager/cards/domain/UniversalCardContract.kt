@@ -11,6 +11,23 @@ private const val MAX_SECONDARY_ACTIONS = 16
 private const val MAX_LONG_CONTENT_LENGTH = 2048
 private const val MAX_DETAILS_TEXT_LENGTH = 16384
 private val STABLE_ID = Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+private val BIDI_CONTROL_CODE_POINTS = setOf(
+    0x061C, 0x200E, 0x200F,
+    0x202A, 0x202B, 0x202C, 0x202D, 0x202E,
+    0x2066, 0x2067, 0x2068, 0x2069
+)
+
+private fun containsUnsafeDisplayCharacters(value: String): Boolean {
+    var offset = 0
+    while (offset < value.length) {
+        val codePoint = value.codePointAt(offset)
+        if (codePoint in BIDI_CONTROL_CODE_POINTS ||
+            (Character.isISOControl(codePoint) && codePoint != '\n'.code)
+        ) return true
+        offset += Character.charCount(codePoint)
+    }
+    return false
+}
 
 enum class UniversalCardVariant {
     SUMMARY, TASK, HABIT, PROJECT, INSIGHT, ALERT, APPROVAL, EVENT, ENTITY
@@ -147,11 +164,13 @@ object UniversalCardContractValidator {
         val errors = mutableListOf<String>()
 
         fun required(value: String, maxLength: Int, error: String) {
-            if (value.isBlank() || textLength(value) > maxLength) errors += error
+            if (value.isBlank() || textLength(value) > maxLength || containsUnsafeDisplayCharacters(value)) errors += error
         }
 
         fun optional(value: String?, maxLength: Int, error: String) {
-            if (value != null && (value.isBlank() || textLength(value) > maxLength)) errors += error
+            if (value != null &&
+                (value.isBlank() || textLength(value) > maxLength || containsUnsafeDisplayCharacters(value))
+            ) errors += error
         }
 
         if (!STABLE_ID.matches(card.stableId)) errors += "INVALID_STABLE_ID"
@@ -171,7 +190,8 @@ object UniversalCardContractValidator {
         if (actions.any {
                 !STABLE_ID.matches(it.actionId) ||
                     it.label.isBlank() ||
-                    textLength(it.label) > MAX_ACTION_LABEL_LENGTH
+                    textLength(it.label) > MAX_ACTION_LABEL_LENGTH ||
+                    containsUnsafeDisplayCharacters(it.label)
             }
         ) {
             errors += "INVALID_ACTION_DESCRIPTOR"
@@ -188,7 +208,7 @@ object UniversalCardContractValidator {
         }
         if (card.metadata.size > MAX_METADATA_ENTRIES) errors += "TOO_MUCH_METADATA"
         if (card.metadata.values.any {
-                it.isBlank() || textLength(it) > MAX_METADATA_VALUE_LENGTH
+                it.isBlank() || textLength(it) > MAX_METADATA_VALUE_LENGTH || containsUnsafeDisplayCharacters(it)
             }
         ) {
             errors += "INVALID_METADATA_VALUE"

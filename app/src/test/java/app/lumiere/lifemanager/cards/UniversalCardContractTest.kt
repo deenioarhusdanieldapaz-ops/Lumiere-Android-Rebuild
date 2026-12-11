@@ -186,6 +186,32 @@ class UniversalCardContractTest {
     }
 
     @Test
+    fun rejectsBidirectionalOverrideInTitle() {
+        assertInvalid(card().copy(title = "Resumo\u202Etxt"), "INVALID_TITLE")
+    }
+
+    @Test
+    fun rejectsBidirectionalIsolatesInMetadata() {
+        assertInvalid(
+            card().copy(metadata = mapOf("origin" to "\u2066confidential\u2069")),
+            "INVALID_METADATA_VALUE"
+        )
+    }
+
+    @Test
+    fun rejectsNullControlCharacterInDetails() {
+        assertInvalid(card().copy(detailsText = "linha\u0000oculta"), "INVALID_DETAILS_TEXT")
+    }
+
+    @Test
+    fun acceptsMultilineDetailsText() {
+        assertEquals(
+            CardContractValidation.Valid,
+            UniversalCardContractValidator.validate(card().copy(detailsText = "Primeira linha\nSegunda linha"))
+        )
+    }
+
+    @Test
     fun mapsLegacyNotificationPrivacyWithoutDowngrade() {
         assertEquals(CardPrivacyLevel.L0, NotificationPrivacyLevel.PUBLIC.toUniversalCardPrivacyLevel())
         assertEquals(CardPrivacyLevel.L2, NotificationPrivacyLevel.PRIVATE.toUniversalCardPrivacyLevel())

@@ -1,5 +1,6 @@
 package app.lumiere.lifemanager.cards.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,16 +44,29 @@ private val Noir = Color(0xFF101010)
 private val Ivory = Color(0xFFF2EBDD)
 private val Gold = Color(0xFFC5A46D)
 private val Bronze = Color(0xFF9F7A50)
+private val CardSurface = Color(0xFF141414)
+private val CardBorder = Color(0xFF34302A)
 
+/**
+ * [cards] is observable. Producers must publish a new list and new nested collections
+ * through the State when data or privacy classifications change; in-place mutation is unsupported.
+ */
 @Composable
 fun UniversalCardHub(
-    cards: List<UniversalCard>,
+    cards: State<List<UniversalCard>>,
     modifier: Modifier = Modifier,
     onActionRequested: ((UniversalCardActionIntent) -> Unit)? = null
 ) {
-    // Revalidate on every recomposition; do not retain stale privacy decisions for mutable inputs.
+    // Snapshot nested collections so this composition reads a stable view of each published value.
+    val cardSnapshot = cards.value.map { card ->
+        card.copy(
+            secondaryActions = card.secondaryActions.toList(),
+            metadata = card.metadata.toMap()
+        )
+    }
+    // Revalidate every published snapshot; never cache privacy or contract decisions.
     val visibleCards = run {
-        val validPublicCards = cards.filter {
+        val validPublicCards = cardSnapshot.filter {
             UniversalCardContractValidator.validate(it) == CardContractValidation.Valid &&
                 CardAccessPolicy.canDisplay(it.privacyLevel, CardPrivacyLevel.L0)
         }
@@ -132,21 +147,24 @@ fun UniversalCardHub(
 private fun UniversalCardTile(card: UniversalCard, onOpen: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen)
-            .semantics { contentDescription = "${card.accessibilityLabel}. ${card.title}. ${variantLabel(card.variant)}. Estado: ${stateLabel(card.state)}. Prioridade: ${priorityLabel(card.priority)}. Abrir cartão." },
-        colors = CardDefaults.cardColors(containerColor = Noir)
+            .semantics {
+                contentDescription = "${isolateForDisplay(card.accessibilityLabel)}. ${isolateForDisplay(card.title)}. ${variantLabel(card.variant)}. Estado: ${stateLabel(card.state)}. Prioridade: ${priorityLabel(card.priority)}. Abrir cartão."
+            },
+        border = BorderStroke(1.dp, CardBorder),
+        colors = CardDefaults.cardColors(containerColor = CardSurface)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(modifier = Modifier.fillMaxWidth()) {
-                Text(card.title, color = Ivory, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                Text(isolateForDisplay(card.title), color = Ivory, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                 Spacer(modifier = Modifier.weight(1f))
                 Text("›", color = Gold, style = MaterialTheme.typography.titleLarge)
             }
-            card.subtitle?.let { Text(it, color = Bronze) }
+            card.subtitle?.let { Text(isolateForDisplay(it), color = Bronze) }
             Text(variantLabel(card.variant), color = Gold, style = MaterialTheme.typography.labelSmall)
-            Text(previewContentSummary(card.content), color = Ivory)
+            Text(isolateForDisplay(previewContentSummary(card.content)), color = Ivory)
             if (card.detailsText != null) {
                 Text("Texto completo disponível no detalhe", color = Bronze, style = MaterialTheme.typography.labelSmall)
             }
@@ -161,54 +179,69 @@ private fun CardDetail(
     onBack: () -> Unit,
     onAction: ((UniversalCardAction) -> Unit)?
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(card.title, color = Ivory, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-        card.subtitle?.let { Text(it, color = Bronze) }
-        Text(contentSummary(card.content), color = Ivory)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        border = BorderStroke(1.dp, CardBorder),
+        colors = CardDefaults.cardColors(containerColor = CardSurface)
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+      ) {
+        Text(isolateForDisplay(card.title), color = Ivory, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+        card.subtitle?.let { Text(isolateForDisplay(it), color = Bronze) }
+        Text(isolateForDisplay(contentSummary(card.content)), color = Ivory)
         card.detailsText?.let { fullText ->
             Text("Detalhes completos", color = Gold, style = MaterialTheme.typography.titleMedium)
-            Text(fullText, color = Ivory)
+            Text(isolateForDisplay(fullText), color = Ivory)
         }
-        Text("Módulo: ${card.sourceModuleId}", color = Bronze)
+        Text("Módulo: ${isolateForDisplay(card.sourceModuleId)}", color = Bronze)
         Text("Estado: ${stateLabel(card.state)}", color = Ivory)
         Text("Prioridade: ${priorityLabel(card.priority)}", color = Ivory)
         Text("Privacidade: ${card.privacyLevel}", color = Gold)
         card.metadata.forEach { (key, value) ->
-            Text("$key: $value", color = Ivory)
+            Text("${isolateForDisplay(key)}: ${isolateForDisplay(value)}", color = Ivory)
         }
         card.primaryAction?.let { action ->
-            if (action.available && onAction != null) {
-                Button(
-                    onClick = { onAction?.invoke(action) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = Gold,
-                        contentColor = Noir
-                    )
-                ) {
-                    Text(action.label)
-                }
-            } else {
-                Text(action.label + " — indisponível", color = Bronze)
+            val enabled = action.available && onAction != null
+            Button(
+                enabled = enabled,
+                onClick = { onAction?.invoke(action) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = Gold,
+                    contentColor = Noir
+                )
+            ) {
+                Text(isolateForDisplay(actionDisplayLabel(action, enabled)))
             }
         }
         card.secondaryActions.forEach { action ->
-            if (action.available && onAction != null) {
-                TextButton(
-                    onClick = { onAction?.invoke(action) },
-                    colors = TextButtonDefaults.textButtonColors(contentColor = Gold)
-                ) { Text(action.label) }
-            } else {
-                Text(action.label + " — indisponível", color = Bronze)
+            val enabled = action.available && onAction != null
+            TextButton(
+                enabled = enabled,
+                onClick = { onAction?.invoke(action) },
+                colors = TextButtonDefaults.textButtonColors(contentColor = Gold)
+            ) {
+                Text(isolateForDisplay(actionDisplayLabel(action, enabled)))
             }
         }
         TextButton(
             onClick = onBack,
             colors = TextButtonDefaults.textButtonColors(contentColor = Gold)
         ) { Text("Voltar") }
+      }
     }
 }
 
+
+private fun isolateForDisplay(value: String): String = "\u2068$value\u2069"
+
+private fun actionDisplayLabel(action: UniversalCardAction, enabled: Boolean): String = buildString {
+    append(action.label)
+    if (action.requiresApproval) append(" — requer aprovação")
+    if (!enabled) append(" — indisponível")
+}
 
 private fun variantLabel(value: app.lumiere.lifemanager.cards.domain.UniversalCardVariant): String =
     when (value) {

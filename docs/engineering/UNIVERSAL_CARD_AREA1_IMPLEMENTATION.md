@@ -13,13 +13,13 @@ Contrato: versão 1
 - Os cartões apresentam uma pré-visualização limitada a 240 pontos de código, com reticências quando necessário. A página de detalhe apresenta o resumo estruturado e, quando fornecido, `detailsText` integral, com deslocamento vertical; não há truncagem silenciosa do texto completo.
 - Se `detailsText` exceder o limite, o contrato é rejeitado com `INVALID_DETAILS_TEXT`; o conteúdo não é cortado, transferido nem guardado automaticamente noutro local. O produtor tem de corrigir ou dividir o conteúdo de forma explícita.
 - Os limites textuais são contados em pontos de código Unicode, não em unidades UTF-16, para evitar contar emojis suplementares como dois caracteres. A validação aplica a mesma regra aos campos obrigatórios e opcionais.
-- A elegibilidade de cada cartão é recalculada em todas as recomposições, sem memorizar resultados de filtragem; assim, alterações in-place em listas, metadados ou coleções mutáveis não deixam decisões de privacidade/validação obsoletas.
+- A entrada do hub é uma State<List<UniversalCard>> observável. O produtor deve publicar uma nova lista e novas coleções aninhadas através do estado sempre que conteúdo ou privacidade mudarem; mutações in-place sem atualização observável não são suportadas. O componente cria snapshots das listas de ações e metadados e revalida cada snapshot em cada recomposição, sem cache de decisões de privacidade.
 - Revisão estática de contraste da paleta sobre Noir: Ivory e Gold mantêm contraste elevado; Bronze foi ajustado para `#9F7A50` (aproximadamente 4,87:1), acima do mínimo WCAG AA de 4,5:1 para texto normal. Botões principais usam fundo Gold/texto Noir; botões de texto usam Gold explicitamente, evitando depender de cores de tema não especificadas.
 - Classificação L0–L3 e mapeamento compatível sem redução de proteção: PUBLIC→L0, PRIVATE→L2, L3→L3. L1 é a categoria interna nova.
 - Política de apresentação fechada por defeito em L0. Sem integração de autorização confiável, L1, L2 e L3 permanecem ocultos.
 - UI Compose reutilizável em coluna única: até quatro cartões na vista inicial, «Ver todos os cartões» para a lista completa e detalhe individual. Cartões públicos com identificadores duplicados na mesma lista são excluídos para evitar seleção ambígua.
 - Ações representadas apenas por identificadores e intenções tipadas. A UI não executa operações nem contorna mecanismos de aprovação.
-- Quando não é fornecido callback de integração, as ações aparecem como indisponíveis.
+- Ações indisponíveis (por falta de callback ou por available=false) são controlos Material desativados, anunciados como indisponíveis por tecnologias de apoio. Ações que exigem aprovação identificam essa condição no rótulo e continuam a emitir apenas uma intenção tipada.
 - Testes unitários definidos para as nove variantes, privacidade, mapeamento legado, versão, variante, progresso e limites dos campos.
 
 ## Limites desta Área 1
@@ -38,13 +38,17 @@ Contrato: versão 1
 - Foram acrescentados testes específicos para os limites opcionais de subtítulo e texto completo usando emojis suplementares.
 - Os testes não foram executados nesta entrega; não houve execução Gradle local nem workflow manual. Portanto, compilação e execução dos testes continuam por confirmar.
 - A revisão estática confirmou contraste aproximado de 16,04:1 para Ivory, 8,07:1 para Gold e 4,87:1 para Bronze sobre Noir; estes valores cumprem WCAG AA para texto normal nesta combinação de cores.
-- A revisão estática verificou rótulo semântico e papel de botão nos cartões, descrição acessível com título/variante/estado/prioridade, títulos marcados como cabeçalhos e estados/prioridades apresentados em português. As cores dos botões são explícitas. A acessibilidade por TalkBack, ampliação de texto, navegação por teclado/switch e apresentação em dispositivo ainda não foram verificadas.
+- A revisão estática verificou rótulo semântico e papel de botão nos cartões, descrição acessível com título/variante/estado/prioridade, títulos marcados como cabeçalhos e estados/prioridades apresentados em português. Controlos de ação indisponíveis são desativados semanticamente. Valores dinâmicos são isolados direcionalmente na apresentação.
+- Os cartões e a vista de detalhe usam superfície Noir ligeiramente elevada e contorno subtil para distinguir os limites. O contraste aproximado do Bronze sobre CardSurface (#141414) é 4,71:1; deve ser confirmado por testes visuais e de acessibilidade no dispositivo.
+- A acessibilidade por TalkBack, ampliação de texto, navegação por teclado/switch e apresentação em dispositivo ainda não foram verificadas.
 
 ## Segurança
 
 - A UI aplica L0 como limite fixo nesta entrega; não aceita um nível de autorização fornecido pelo chamador. Conteúdo L1–L3 permanece oculto.
 - A UI emite apenas uma intenção tipada; não executa ações. Não há conteúdo privado incluído em notificações, previews, logs ou argumentos de navegação por este componente.
 - Os limites de tamanho reduzem risco de abuso por conteúdo excessivo, mas não substituem a classificação correta de privacidade pelo produtor dos dados.
+- O validador rejeita caracteres bidi de controlo (incluindo overrides e isolates fornecidos pelo produtor) e controlos ISO invisíveis, exceto LF para texto multilinha. A UI envolve valores dinâmicos em isolates direcionais próprios para evitar mistura enganadora de scripts.
+- A entrada observável obriga o produtor a publicar alterações de conteúdo/privacidade através de novo valor de estado; mutações in-place sem emissão observável não são uma via suportada. Snapshots locais protegem coleções aninhadas durante cada composição.
 - Nenhum mecanismo de autorização, aprovação, auditoria ou execução existente foi alterado.
 
 ## Estado de aceitação
