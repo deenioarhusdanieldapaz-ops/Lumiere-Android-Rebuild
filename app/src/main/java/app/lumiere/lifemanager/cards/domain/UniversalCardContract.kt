@@ -294,11 +294,15 @@ class PublicCardFeed private constructor(
                 .filter { CardAccessPolicy.canDisplay(it.privacyLevel, CardPrivacyLevel.L0) }
                 .map { card ->
                     card.copy(
-                        secondaryActions = card.secondaryActions.toList(),
-                        metadata = card.metadata.toMap()
+                        secondaryActions = java.util.Collections.unmodifiableList(
+                            ArrayList(card.secondaryActions)
+                        ),
+                        metadata = java.util.Collections.unmodifiableMap(
+                            HashMap(card.metadata)
+                        )
                     )
                 }
-            return PublicCardFeed(publicCards)
+            return PublicCardFeed(java.util.Collections.unmodifiableList(publicCards))
         }
     }
 }
