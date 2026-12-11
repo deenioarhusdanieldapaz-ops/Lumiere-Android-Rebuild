@@ -12,7 +12,8 @@ Contrato: versão 1
 - Campo opcional `detailsText` para narrativa completa adicional, limitado a 16 384 pontos de código Unicode. Os campos tipados existentes continuam a servir de resumo estruturado, com os respetivos limites.
 - Os cartões apresentam uma pré-visualização limitada a 240 pontos de código, com reticências quando necessário. A página de detalhe apresenta o resumo estruturado e, quando fornecido, `detailsText` integral, com deslocamento vertical; não há truncagem silenciosa do texto completo.
 - Se `detailsText` exceder o limite, o contrato é rejeitado com `INVALID_DETAILS_TEXT`; o conteúdo não é cortado, transferido nem guardado automaticamente noutro local. O produtor tem de corrigir ou dividir o conteúdo de forma explícita.
-- Os limites textuais são contados em pontos de código Unicode, não em unidades UTF-16, para evitar contar emojis suplementares como dois caracteres.
+- Os limites textuais são contados em pontos de código Unicode, não em unidades UTF-16, para evitar contar emojis suplementares como dois caracteres. A validação aplica a mesma regra aos campos obrigatórios e opcionais.
+- A filtragem da lista usa um snapshot da coleção recebida; assim, uma recomposição após alteração in-place de uma lista mutável recalcula a elegibilidade de privacidade e não conserva um resultado filtrado obsoleto.
 - Revisão estática de contraste da paleta sobre Noir: Ivory e Gold mantêm contraste elevado; Bronze foi ajustado para `#9F7A50` (aproximadamente 4,87:1), acima do mínimo WCAG AA de 4,5:1 para texto normal. Botões principais usam fundo Gold/texto Noir; botões de texto usam Gold explicitamente, evitando depender de cores de tema não especificadas.
 - Classificação L0–L3 e mapeamento compatível sem redução de proteção: PUBLIC→L0, PRIVATE→L2, L3→L3. L1 é a categoria interna nova.
 - Política de apresentação fechada por defeito em L0. Sem integração de autorização confiável, L1, L2 e L3 permanecem ocultos.
@@ -34,8 +35,10 @@ Contrato: versão 1
 - A revisão estática identificou ausência de limites de tamanho em vários campos e aceitação de valores opcionais compostos apenas por espaços; estes pontos foram corrigidos no contrato.
 - Foram acrescentados testes unitários para rejeição de título, subtítulo opcional vazio, rótulo de ação excessivo, metadados excessivos e descrição tipada excessiva.
 - Foram acrescentados testes para aceitação de `detailsText` no limite, rejeição acima do limite sem truncagem e contagem de pontos de código Unicode.
+- Foram acrescentados testes específicos para os limites opcionais de subtítulo e texto completo usando emojis suplementares.
 - Os testes não foram executados nesta entrega; não houve execução Gradle local nem workflow manual. Portanto, compilação e execução dos testes continuam por confirmar.
-- Acessibilidade e apresentação visual em dispositivo ainda não foram verificadas nesta entrega. Essa verificação pertence à validação desta Área 1, não à implementação de módulos futuros.
+- A revisão estática confirmou contraste aproximado de 16,04:1 para Ivory, 8,07:1 para Gold e 4,87:1 para Bronze sobre Noir; estes valores cumprem WCAG AA para texto normal nesta combinação de cores.
+- A revisão estática verificou rótulo semântico e papel de botão nos cartões, estados textuais explícitos e cores explícitas nos botões. A acessibilidade por TalkBack, ampliação de texto, navegação por teclado/switch e apresentação em dispositivo ainda não foram verificadas.
 
 ## Segurança
 

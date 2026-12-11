@@ -164,6 +164,28 @@ class UniversalCardContractTest {
     }
 
     @Test
+    fun countsUnicodeCodePointsInOptionalSubtitleLimit() {
+        val validSubtitle = "😀".repeat(240)
+        val invalidSubtitle = "😀".repeat(241)
+        assertEquals(
+            CardContractValidation.Valid,
+            UniversalCardContractValidator.validate(card().copy(subtitle = validSubtitle))
+        )
+        assertInvalid(card().copy(subtitle = invalidSubtitle), "INVALID_SUBTITLE")
+    }
+
+    @Test
+    fun countsUnicodeCodePointsInOptionalDetailsLimit() {
+        val validDetails = "😀".repeat(16_384)
+        val invalidDetails = "😀".repeat(16_385)
+        assertEquals(
+            CardContractValidation.Valid,
+            UniversalCardContractValidator.validate(card().copy(detailsText = validDetails))
+        )
+        assertInvalid(card().copy(detailsText = invalidDetails), "INVALID_DETAILS_TEXT")
+    }
+
+    @Test
     fun mapsLegacyNotificationPrivacyWithoutDowngrade() {
         assertEquals(CardPrivacyLevel.L0, NotificationPrivacyLevel.PUBLIC.toUniversalCardPrivacyLevel())
         assertEquals(CardPrivacyLevel.L2, NotificationPrivacyLevel.PRIVATE.toUniversalCardPrivacyLevel())

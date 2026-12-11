@@ -151,7 +151,7 @@ object UniversalCardContractValidator {
         }
 
         fun optional(value: String?, maxLength: Int, error: String) {
-            if (value != null && (value.isBlank() || value.length > maxLength)) errors += error
+            if (value != null && (value.isBlank() || textLength(value) > maxLength)) errors += error
         }
 
         if (!STABLE_ID.matches(card.stableId)) errors += "INVALID_STABLE_ID"
