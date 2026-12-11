@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.lumiere.lifemanager.cards.domain.CardAccessPolicy
 import app.lumiere.lifemanager.cards.domain.CardPrivacyLevel
+import app.lumiere.lifemanager.cards.domain.PublicCardFeed
 import app.lumiere.lifemanager.cards.domain.UniversalCard
 import app.lumiere.lifemanager.cards.domain.UniversalCardAction
 import app.lumiere.lifemanager.cards.domain.UniversalCardActionIntent
@@ -48,10 +49,10 @@ private val CardSurface = Color(0xFF141414)
 private val CardBorder = Color(0xFF34302A)
 
 /**
- * [cards] is observable. Producers must classify and filter to L0 before passing data to this
- * presentation boundary, and publish new lists/collections through State when data changes.
- * In-place mutation is unsupported. The L0 check below is defense in depth, not the first
- * confidentiality boundary.
+ * [cards] is an observable, privacy-filtered PublicCardFeed. Producers must construct it with
+ * PublicCardFeed.from(sourceCards) before publishing it to this UI, then publish a new feed
+ * whenever source data changes. Its private constructor prevents passing an unfiltered list.
+ * In-place mutation is unsupported. The UI still revalidates L0 as defense in depth.
  *
  * [onActionRequested] must only forward the typed intent to the owning ViewModel/integration.
  * That receiver must revalidate permission and approval through official mechanisms. This
@@ -59,21 +60,14 @@ private val CardBorder = Color(0xFF34302A)
  */
 @Composable
 fun UniversalCardHub(
-    cards: State<List<UniversalCard>>,
+    cards: State<PublicCardFeed>,
     modifier: Modifier = Modifier,
     onActionRequested: ((UniversalCardActionIntent) -> Unit)? = null
 ) {
-    // Minimize data entering presentation snapshots: private cards are not copied or rendered.
-    // Producers must still filter before this composable; this is only a second L0 guard.
-    val publicInputCards = cards.value.filter {
+    // The feed constructor has already filtered and snapshotted L0 cards before UI delivery.
+    // Recheck the classification here to defend against stale or incorrectly retained objects.
+    val cardSnapshot = cards.value.cards.filter {
         CardAccessPolicy.canDisplay(it.privacyLevel, CardPrivacyLevel.L0)
-    }
-    // Snapshot nested collections so this composition reads a stable view of each public value.
-    val cardSnapshot = publicInputCards.map { card ->
-        card.copy(
-            secondaryActions = card.secondaryActions.toList(),
-            metadata = card.metadata.toMap()
-        )
     }
     // Revalidate every published snapshot; never cache privacy or contract decisions.
     val visibleCards = run {
