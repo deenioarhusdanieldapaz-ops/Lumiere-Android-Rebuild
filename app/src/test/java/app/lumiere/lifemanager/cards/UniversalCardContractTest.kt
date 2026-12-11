@@ -33,10 +33,7 @@ class UniversalCardContractTest {
 
     @Test
     fun acceptsValidSummaryContract() {
-        assertEquals(
-            CardContractValidation.Valid,
-            UniversalCardContractValidator.validate(card())
-        )
+        assertEquals(CardContractValidation.Valid, UniversalCardContractValidator.validate(card()))
     }
 
     @Test
@@ -48,9 +45,7 @@ class UniversalCardContractTest {
 
     @Test
     fun rejectsContentVariantMismatch() {
-        val result = UniversalCardContractValidator.validate(
-            card(variant = UniversalCardVariant.TASK)
-        )
+        val result = UniversalCardContractValidator.validate(card(variant = UniversalCardVariant.TASK))
         assertTrue(result is CardContractValidation.Invalid)
         assertTrue((result as CardContractValidation.Invalid).reasons.contains("CONTENT_VARIANT_MISMATCH"))
     }
@@ -79,10 +74,30 @@ class UniversalCardContractTest {
     }
 
     @Test
-    fun rejectsProgressOutsideZeroToOneHundred() {
-        val invalid = card(
-            content = UniversalCardContent.Summary("12", progressPercent = 101)
+    fun validatesContentContractForEachOfTheNineVariants() {
+        val contents = listOf(
+            UniversalCardContent.Summary("12"),
+            UniversalCardContent.Task("Concluir tarefa"),
+            UniversalCardContent.Habit("Ler", "3 dias"),
+            UniversalCardContent.Project("Projeto", "Planeamento", 40),
+            UniversalCardContent.Insight("Análise disponível"),
+            UniversalCardContent.Alert("Atenção necessária"),
+            UniversalCardContent.Approval("Aguarda decisão"),
+            UniversalCardContent.Event("Reunião"),
+            UniversalCardContent.Entity("Elemento genérico")
         )
+
+        contents.forEach { content ->
+            val result = UniversalCardContractValidator.validate(
+                card(variant = content.variant, content = content)
+            )
+            assertEquals("A variante ${content.variant} deve validar", CardContractValidation.Valid, result)
+        }
+    }
+
+    @Test
+    fun rejectsProgressOutsideZeroToOneHundred() {
+        val invalid = card(content = UniversalCardContent.Summary("12", progressPercent = 101))
         val result = UniversalCardContractValidator.validate(invalid)
         assertTrue(result is CardContractValidation.Invalid)
         assertTrue((result as CardContractValidation.Invalid).reasons.contains("INVALID_PROGRESS"))

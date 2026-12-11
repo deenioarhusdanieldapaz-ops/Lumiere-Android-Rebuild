@@ -11,27 +11,31 @@ Contrato: versão 1
 - Classificação L0–L3 e mapeamento compatível sem redução de proteção: PUBLIC→L0, PRIVATE→L2, L3→L3. L1 é a categoria interna nova.
 - Política de apresentação fechada por defeito em L0. Sem integração de autorização confiável, L1, L2 e L3 permanecem ocultos.
 - UI Compose reutilizável em coluna única: até quatro cartões na vista inicial, «Ver todos os cartões» para a lista completa e detalhe individual.
-- Ações representadas apenas por identificadores e intenções tipadas. A UI não executa operações nem contorna os mecanismos de aprovação.
-- Quando não é fornecido um callback de integração, as ações aparecem como indisponíveis.
+- Ações representadas apenas por identificadores e intenções tipadas. A UI não executa operações nem contorna mecanismos de aprovação.
+- Quando não é fornecido callback de integração, as ações aparecem como indisponíveis.
+- Teste adicional que constrói e valida conteúdo tipado para cada uma das nove variantes.
 
-## Limites e integrações pendentes
+## Limites desta Área 1
 
-- O componente ainda não está ligado à MainActivity nem à navegação global. A MainActivity contém atualmente ecrãs de teste de biometria e backup; não foi substituída.
-- Não foi localizado um serviço universal de autorização/sessão. Portanto, não existe exposição de conteúdo acima de L0 nesta entrega.
-- Os módulos proprietários ainda não registam/consomem as intenções dos cartões nesta implementação. O callback é o ponto de integração; não foi criado dispatcher, executor, repositório ou gateway paralelo.
+- Não foram criados módulos funcionais, consumidores, serviços ou integrações pertencentes a fases/áreas futuras. Isso é intencional e respeita a sequência de implementação do Lumière; a sua ausência não constitui defeito nem pendência desta Área 1.
+- A UI permanece um componente reutilizável isolado. A ligação à MainActivity, à navegação global ou a módulos proprietários só deve ser considerada quando estiver prevista e autorizada na respetiva fase/área. Não é trabalho antecipado desta entrega.
+- A classificação de privacidade L0–L3 está definida no contrato dos cartões. A apresentação permanece limitada a L0 nesta implementação, pois não foi introduzida nesta Área 1 uma integração confiável de autorização para conteúdo superior.
+- O callback de ação é apenas uma fronteira de emissão de intenção tipada. Não foi criado executor, dispatcher, repositório ou gateway paralelo, nem qualquer consumidor futuro.
 - Não foi alterado Room, esquema, entidades, migrações, Manifest, identidade da aplicação ou dependências.
-- O estilo Noir/Gold/Ivory/Bronze está aplicado ao componente, mas requer integração e validação visual no dispositivo.
 
 ## Validação
 
-Foram acrescentados testes unitários para versão, variante, níveis de acesso, mapeamento de privacidade, nove variantes e limites de progresso. Os testes não foram executados nesta entrega; não houve execução Gradle local nem workflow manual. A validação de compilação, testes e acessibilidade em dispositivo permanece pendente.
+- Foi feita revisão estática dos ficheiros do contrato, compatibilidade de privacidade, UI e testes.
+- Foram acrescentados testes unitários para versão, variante, níveis de acesso, mapeamento de privacidade, limites de progresso e validação de conteúdo nas nove variantes.
+- Os testes não foram executados nesta entrega; não houve execução Gradle local nem workflow manual. Portanto, compilação e execução dos testes continuam por confirmar.
+- Acessibilidade e apresentação visual em dispositivo ainda não foram verificadas nesta entrega. Essa verificação pertence à validação desta Área 1, não à implementação de módulos futuros.
 
 ## Segurança
 
-- A UI aplica L0 como limite fixo nesta entrega; não aceita um nível de autorização fornecido pelo chamador. Conteúdo L1–L3 permanece oculto até integração explícita com um serviço confiável.
-- A UI emite apenas uma intenção tipada; a responsabilidade de validar autorização, aprovação e execução permanece com o módulo proprietário e os mecanismos oficiais existentes.
-- Não há conteúdo privado incluído em notificações, previews, logs ou argumentos de navegação por este componente.
+- A UI aplica L0 como limite fixo nesta entrega; não aceita um nível de autorização fornecido pelo chamador. Conteúdo L1–L3 permanece oculto.
+- A UI emite apenas uma intenção tipada; não executa ações. Não há conteúdo privado incluído em notificações, previews, logs ou argumentos de navegação por este componente.
+- Nenhum mecanismo de autorização, aprovação, auditoria ou execução existente foi alterado.
 
 ## Estado de aceitação
 
-Implementação inicial submetida para revisão técnica. Não representa integração concluída, validação final, aprovação do Arquiteto Técnico ou conclusão da Fase 4.
+Implementação inicial submetida para revisão técnica. A validação de compilação/testes, a verificação de acessibilidade e a revisão do Arquiteto Técnico permanecem por concluir. Isto não representa aprovação final da Área 1 nem conclusão da Fase 4.
