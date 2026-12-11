@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.lumiere.lifemanager.cards.domain.CardAccessPolicy
@@ -77,7 +78,8 @@ fun UniversalCardHub(
                 else -> "Lumière"
             },
             style = MaterialTheme.typography.headlineSmall,
-            color = Gold
+            color = Gold,
+            modifier = Modifier.semantics { heading() }
         )
 
         when {
@@ -131,7 +133,7 @@ fun UniversalCardHub(
 private fun UniversalCardTile(card: UniversalCard, onOpen: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen)
-            .semantics { contentDescription = card.accessibilityLabel },
+            .semantics { contentDescription = "${card.accessibilityLabel}. ${card.title}. ${variantLabel(card.variant)}. Estado: ${stateLabel(card.state)}. Prioridade: ${priorityLabel(card.priority)}. Abrir cartão." },
         colors = CardDefaults.cardColors(containerColor = Noir)
     ) {
         Column(
@@ -139,17 +141,17 @@ private fun UniversalCardTile(card: UniversalCard, onOpen: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(modifier = Modifier.fillMaxWidth()) {
-                Text(card.title, color = Ivory, style = MaterialTheme.typography.titleMedium)
+                Text(card.title, color = Ivory, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                 Spacer(modifier = Modifier.weight(1f))
                 Text("›", color = Gold, style = MaterialTheme.typography.titleLarge)
             }
             card.subtitle?.let { Text(it, color = Bronze) }
-            Text(card.variant.name, color = Gold, style = MaterialTheme.typography.labelSmall)
+            Text(variantLabel(card.variant), color = Gold, style = MaterialTheme.typography.labelSmall)
             Text(previewContentSummary(card.content), color = Ivory)
             if (card.detailsText != null) {
                 Text("Texto completo disponível no detalhe", color = Bronze, style = MaterialTheme.typography.labelSmall)
             }
-            Text("Estado: ${card.state} · Prioridade: ${card.priority}", color = Bronze)
+            Text("Estado: ${stateLabel(card.state)} · Prioridade: ${priorityLabel(card.priority)}", color = Bronze)
         }
     }
 }
@@ -161,7 +163,7 @@ private fun CardDetail(
     onAction: ((UniversalCardAction) -> Unit)?
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(card.title, color = Ivory, style = MaterialTheme.typography.titleLarge)
+        Text(card.title, color = Ivory, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
         card.subtitle?.let { Text(it, color = Bronze) }
         Text(contentSummary(card.content), color = Ivory)
         card.detailsText?.let { fullText ->
@@ -169,8 +171,8 @@ private fun CardDetail(
             Text(fullText, color = Ivory)
         }
         Text("Módulo: ${card.sourceModuleId}", color = Bronze)
-        Text("Estado: ${card.state}", color = Ivory)
-        Text("Prioridade: ${card.priority}", color = Ivory)
+        Text("Estado: ${stateLabel(card.state)}", color = Ivory)
+        Text("Prioridade: ${priorityLabel(card.priority)}", color = Ivory)
         Text("Privacidade: ${card.privacyLevel}", color = Gold)
         card.metadata.forEach { (key, value) ->
             Text("$key: $value", color = Ivory)
@@ -207,6 +209,40 @@ private fun CardDetail(
         ) { Text("Voltar") }
     }
 }
+
+
+private fun variantLabel(value: app.lumiere.lifemanager.cards.domain.UniversalCardVariant): String =
+    when (value) {
+        app.lumiere.lifemanager.cards.domain.UniversalCardVariant.SUMMARY -> "Resumo"
+        app.lumiere.lifemanager.cards.domain.UniversalCardVariant.TASK -> "Tarefa"
+        app.lumiere.lifemanager.cards.domain.UniversalCardVariant.HABIT -> "Hábito"
+        app.lumiere.lifemanager.cards.domain.UniversalCardVariant.PROJECT -> "Projeto"
+        app.lumiere.lifemanager.cards.domain.UniversalCardVariant.INSIGHT -> "Perspetiva"
+        app.lumiere.lifemanager.cards.domain.UniversalCardVariant.ALERT -> "Alerta"
+        app.lumiere.lifemanager.cards.domain.UniversalCardVariant.APPROVAL -> "Aprovação"
+        app.lumiere.lifemanager.cards.domain.UniversalCardVariant.EVENT -> "Evento"
+        app.lumiere.lifemanager.cards.domain.UniversalCardVariant.ENTITY -> "Elemento"
+    }
+
+private fun stateLabel(value: app.lumiere.lifemanager.cards.domain.CardState): String =
+    when (value) {
+        app.lumiere.lifemanager.cards.domain.CardState.NEUTRAL -> "Normal"
+        app.lumiere.lifemanager.cards.domain.CardState.ACTIVE -> "Ativo"
+        app.lumiere.lifemanager.cards.domain.CardState.COMPLETED -> "Concluído"
+        app.lumiere.lifemanager.cards.domain.CardState.BLOCKED -> "Bloqueado"
+        app.lumiere.lifemanager.cards.domain.CardState.PENDING -> "Pendente"
+        app.lumiere.lifemanager.cards.domain.CardState.EXPIRED -> "Expirado"
+        app.lumiere.lifemanager.cards.domain.CardState.FAILED -> "Falhou"
+    }
+
+private fun priorityLabel(value: app.lumiere.lifemanager.cards.domain.CardPriority): String =
+    when (value) {
+        app.lumiere.lifemanager.cards.domain.CardPriority.NEUTRAL -> "Sem prioridade"
+        app.lumiere.lifemanager.cards.domain.CardPriority.LOW -> "Baixa"
+        app.lumiere.lifemanager.cards.domain.CardPriority.NORMAL -> "Normal"
+        app.lumiere.lifemanager.cards.domain.CardPriority.HIGH -> "Alta"
+        app.lumiere.lifemanager.cards.domain.CardPriority.CRITICAL -> "Crítica"
+    }
 
 private const val CARD_PREVIEW_CODE_POINTS = 240
 

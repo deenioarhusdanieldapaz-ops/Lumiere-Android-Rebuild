@@ -38,7 +38,7 @@ Contrato: versão 1
 - Foram acrescentados testes específicos para os limites opcionais de subtítulo e texto completo usando emojis suplementares.
 - Os testes não foram executados nesta entrega; não houve execução Gradle local nem workflow manual. Portanto, compilação e execução dos testes continuam por confirmar.
 - A revisão estática confirmou contraste aproximado de 16,04:1 para Ivory, 8,07:1 para Gold e 4,87:1 para Bronze sobre Noir; estes valores cumprem WCAG AA para texto normal nesta combinação de cores.
-- A revisão estática verificou rótulo semântico e papel de botão nos cartões, estados textuais explícitos e cores explícitas nos botões. A acessibilidade por TalkBack, ampliação de texto, navegação por teclado/switch e apresentação em dispositivo ainda não foram verificadas.
+- A revisão estática verificou rótulo semântico e papel de botão nos cartões, descrição acessível com título/variante/estado/prioridade, títulos marcados como cabeçalhos e estados/prioridades apresentados em português. As cores dos botões são explícitas. A acessibilidade por TalkBack, ampliação de texto, navegação por teclado/switch e apresentação em dispositivo ainda não foram verificadas.
 
 ## Segurança
 
