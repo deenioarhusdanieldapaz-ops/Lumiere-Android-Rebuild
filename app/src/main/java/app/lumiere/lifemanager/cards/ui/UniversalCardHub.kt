@@ -389,7 +389,7 @@ private fun CardDetail(
     }
 }
 
-private fun isolateForDisplay(value: String): String = "⁨$value⁩"
+private fun isolateForDisplay(value: String): String = "\u2068$value\u2069"
 
 private fun actionDisplayLabel(action: UniversalCardAction, enabled: Boolean): String = buildString {
     append(action.label)
