@@ -1,6 +1,6 @@
 # Fase 4 · Bloco 1 · Área 1 — Cartão Universal Adaptativo
 
-Estado: implementação na branch de trabalho; revisão final estática concluída; revisão do Arquiteto Técnico pendente  
+Estado: navegação tipada e integração visual atualizadas; dados fictícios removidos; validação CI e revisão visual do utilizador pendentes; revisão do Arquiteto Técnico pendente  
 Contrato: versão 1
 
 ## Incluído nesta entrega
@@ -161,3 +161,22 @@ The Technical Architect should confirm the phase ownership and acceptance criter
 - No manual Git index selection or local Git staging operation was performed.
 
 **Decision requested from the Technical Architect:** review the implementation and this handoff report; decide whether the Area 1 foundation is architecturally acceptable as-is, subject to the explicitly deferred validations and integrations in their owning phases. This is not a request to approve the whole Fase 4 or the Lumière application.
+
+
+## Atualização da integração visual e navegação — 2026-12-11
+
+Esta secção atualiza e prevalece sobre as descrições anteriores que indicavam que o hub permanecia desligado da MainActivity ou que a navegação seria apenas considerada numa fase posterior.
+
+- O utilizador avaliou a apresentação dos nove cartões de demonstração e autorizou a remoção integral dos respetivos dados fictícios.
+- O ficheiro `cards/ui/CardDemoData.kt` foi eliminado. A `MainActivity` deixou de importar ou instanciar dados de demonstração e cria um feed público vazio, pronto para receber dados reais quando os módulos proprietários forem implementados.
+- Com o feed vazio, o hub apresenta um único cartão reservado com a indicação factual «Aguardando conteúdo real dos módulos». Não é criado qualquer registo fictício nem valor de exemplo.
+- O corpo de cada cartão encaminha agora para um destino tipado próprio: SUMMARY→Indicadores, TASK→Tarefas, HABIT→Hábitos, PROJECT→Projetos, INSIGHT→Recomendações, ALERT→Centro de alertas, APPROVAL→Aprovações, EVENT→Agenda e ENTITY→Elementos.
+- A seta de cada cartão é um controlo independente e abre exclusivamente os detalhes do cartão. O corpo e a seta têm descrições de acessibilidade distintas.
+- Os destinos estão preparados na navegação interna do hub, mas os módulos correspondentes ainda não existem. Cada destino informa explicitamente que a área não está integrada; não apresenta dados fictícios nem executa operações. A navegação não cria módulos, ViewModels, serviços ou mecanismos de execução paralelos.
+- Os controlos de teste biométrico e backup existentes na MainActivity foram preservados.
+- Foi acrescentado `CardDestinationTest.kt`, que verifica o mapeamento individual das nove variantes para nove destinos distintos. O teste foi definido, mas ainda não foi executado.
+- Alterações registadas na branch `fase4-bloco1-cartao-universal`: `56e31ac` (destinos tipados e seta independente), `d3c8720` (feed vazio na MainActivity), `b7b9250` (remoção do ficheiro de dados fictícios), `4e0d041` (exposição interna do mapeamento para teste) e `aa3f192` (teste de destinos).
+- O CI para esta atualização ainda não foi executado. Não afirmar compilação ou testes aprovados até existir evidência de uma execução correspondente ao commit atual.
+- A aprovação visual do utilizador após instalar esta atualização continua pendente. Só depois dessa confirmação se deve fechar o relatório final e entregar a revisão ao Arquiteto Técnico.
+
+A atualização não altera Room, entidades, migrações, dependências, identidade da aplicação, mecanismos de segurança, scripts protegidos ou controlos biométricos/backup. A branch main não foi alterada; não foi aberto PR, não houve merge nem publicação. Não foi executado Gradle localmente nem manipulada a seleção do índice Git.
