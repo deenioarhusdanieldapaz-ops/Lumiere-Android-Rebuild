@@ -5,13 +5,20 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.lumiere.lifemanager.AppDatabase
+import app.lumiere.lifemanager.LumiereApplication
 import java.security.KeyStore
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -66,7 +73,7 @@ class KeyRotationManagerInstrumentedTest {
     }
 
     @Test
-    fun rotationCountsEnvelopesInsideStartTransaction() = runBlocking {
+    fun rotationCountsEnvelopesInsideStartTransaction(): Unit = runBlocking {
         manager.createDataKey("TEST_A")
         manager.createDataKey("TEST_B")
 
@@ -78,7 +85,7 @@ class KeyRotationManagerInstrumentedTest {
     }
 
     @Test
-    fun newDataKeyCreationIsBlockedDuringPendingRotation() = runBlocking {
+    fun newDataKeyCreationIsBlockedDuringPendingRotation(): Unit = runBlocking {
         manager.createDataKey("TEST_BEFORE_ROTATION")
         manager.startRotation(2)
 
@@ -93,7 +100,7 @@ class KeyRotationManagerInstrumentedTest {
     }
 
     @Test
-    fun rotationPreservesOriginalDataKey() = runBlocking {
+    fun rotationPreservesOriginalDataKey(): Unit = runBlocking {
         val generated = manager.createDataKey("TEST_PRESERVATION")
         val originalKeyBytes = generated.key.encoded.copyOf()
 
@@ -132,7 +139,7 @@ class KeyRotationManagerInstrumentedTest {
     }
 
     @Test
-    fun pausedRotationCanResumeAndPreserveOriginalDataKey() = runBlocking {
+    fun pausedRotationCanResumeAndPreserveOriginalDataKey(): Unit = runBlocking {
         val generated = manager.createDataKey("TEST_PAUSED_RECOVERY")
         val originalKeyBytes = generated.key.encoded.copyOf()
         val rotation = manager.startRotation(2)
@@ -196,7 +203,7 @@ class KeyRotationManagerInstrumentedTest {
     }
 
     @Test
-    fun emptyRotationCompletesWithoutProcessingEnvelopes() = runBlocking {
+    fun emptyRotationCompletesWithoutProcessingEnvelopes(): Unit = runBlocking {
         val rotation = manager.startRotation(2)
 
         assertEquals(0, rotation.totalEnvelopeCount)
@@ -208,4 +215,89 @@ class KeyRotationManagerInstrumentedTest {
         assertEquals(0, completed.processedEnvelopeCount)
         assertEquals(0, dao.countActiveKeysForVersion(1))
     }
+
+    @Test
+    fun createDataKeyWaitsForMaintenanceAndUsesActiveSessionDao(): Unit = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val application = context.applicationContext as LumiereApplication
+        val lifecycleManager = application.databaseLifecycleManager
+
+        val expectedActiveVersion = lifecycleManager.withOperation { session ->
+            session.database.securityKeyDao()
+                .getLatestCompletedTargetVersion() ?: 1
+        }
+
+        // Chave criada exclusivamente para este teste.
+        // Não altera a política de criação de chaves em produção.
+        val isolatedKeyManagement =
+            KeyManagement("$aliasPrefix.session")
+
+        isolatedKeyManagement.createMasterKey(expectedActiveVersion)
+
+        val sessionManager = KeyRotationManager(
+            dao = dao,
+            keyManagement = isolatedKeyManagement,
+            lifecycleManager = lifecycleManager
+        )
+
+        val maintenanceEntered = CompletableDeferred<Unit>()
+        val releaseMaintenance = CompletableDeferred<Unit>()
+
+        val maintenance = async(start = CoroutineStart.UNDISPATCHED) {
+            lifecycleManager.withExclusiveMaintenance {
+                maintenanceEntered.complete(Unit)
+                releaseMaintenance.await()
+            }
+        }
+
+        withTimeout(5_000L) {
+            maintenanceEntered.await()
+        }
+
+        val creation = async(start = CoroutineStart.UNDISPATCHED) {
+            sessionManager.createDataKey("TEST_ACTIVE_SESSION")
+        }
+
+        try {
+            assertFalse(
+                "A criação deveria aguardar a manutenção exclusiva.",
+                creation.isCompleted
+            )
+        } finally {
+            releaseMaintenance.complete(Unit)
+        }
+
+        maintenance.await()
+
+        val generated = withTimeout(5_000L) {
+            creation.await()
+        }
+
+        assertEquals(
+            expectedActiveVersion,
+            generated.envelope.wrappingKeyVersion
+        )
+
+        val activeStored = lifecycleManager.withOperation { session ->
+            session.database.securityKeyDao()
+                .getSecurityKey(generated.envelope.keyId)
+        }
+
+        assertTrue(
+            "A chave deveria estar guardada na base de dados da sessão ativa.",
+            activeStored != null
+        )
+
+        assertEquals(
+            expectedActiveVersion,
+            activeStored?.wrappingKeyVersion
+        )
+
+        assertEquals(
+            "A chave não deveria ter sido inserida na base em memória do teste.",
+            null,
+            dao.getSecurityKey(generated.envelope.keyId)
+        )
+    }
+
 }

@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -26,6 +27,7 @@ import app.lumiere.lifemanager.security.BiometricKeyInvalidatedException
 import app.lumiere.lifemanager.security.BiometricKeyManagement
 import app.lumiere.lifemanager.security.BiometricKeyUnavailableException
 import java.security.SecureRandom
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -33,11 +35,14 @@ class MainActivity : ComponentActivity() {
         "A proteção biométrica ainda não foi testada."
     )
 
+    private val backupStatus = mutableStateOf(
+        "O backup ainda não foi testado."
+    )
+
     private val biometricKeys = BiometricKeyManagement()
 
     private var pendingChallenge: ByteArray? = null
 
-    // Registo incondicional durante a inicialização da Activity.
     private val biometricLauncher = registerForAuthenticationResult(
         object : AuthenticationResultCallback {
             override fun onAuthResult(result: AuthenticationResult) {
@@ -71,6 +76,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         setContent {
+            val scope = rememberCoroutineScope()
+
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     Column(
@@ -92,6 +99,40 @@ class MainActivity : ComponentActivity() {
                         Text(
                             text = biometricStatus.value,
                             modifier = Modifier.padding(top = 20.dp)
+                        )
+
+                        Button(
+                            onClick = {
+                                backupStatus.value = "A criar e validar o backup..."
+
+                                scope.launch {
+                                    try {
+                                        val app =
+                                            application as LumiereApplication
+
+                                        val result =
+                                            app.databaseBackupManager.createBackup()
+
+                                        backupStatus.value =
+                                            "Backup criado e validado.\n" +
+                                            "Ficheiro: ${result.file.name}\n" +
+                                            "Tamanho: ${result.sizeBytes} bytes\n" +
+                                            "SHA-256: ${result.sha256}"
+                                    } catch (error: Exception) {
+                                        backupStatus.value =
+                                            "Falha no backup: " +
+                                            (error.message ?: "erro desconhecido")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.padding(top = 24.dp)
+                        ) {
+                            Text("Criar backup de teste")
+                        }
+
+                        Text(
+                            text = backupStatus.value,
+                            modifier = Modifier.padding(top = 16.dp)
                         )
                     }
                 }
@@ -207,7 +248,6 @@ class MainActivity : ComponentActivity() {
             val cipher = result.crypto?.cipher
                 ?: throw IllegalStateException("Operação criptográfica ausente.")
 
-            // A chave só pode executar esta operação após a autenticação.
             val proof = cipher.doFinal(challenge)
 
             biometricStatus.value =

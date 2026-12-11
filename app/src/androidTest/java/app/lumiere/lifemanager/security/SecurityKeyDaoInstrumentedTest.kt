@@ -40,7 +40,7 @@ class SecurityKeyDaoInstrumentedTest {
     }
 
     @Test
-    fun insertedEnvelopeCanBeReadWithoutChangingBytes() = runBlocking {
+    fun insertedEnvelopeCanBeReadWithoutChangingBytes(): Unit = runBlocking {
         val original = key("key-a", version = 1)
         dao.insertSecurityKey(original)
 
@@ -53,7 +53,7 @@ class SecurityKeyDaoInstrumentedTest {
     }
 
     @Test
-    fun cursorPaginationDoesNotSkipRemainingSourceKeys() = runBlocking {
+    fun cursorPaginationDoesNotSkipRemainingSourceKeys(): Unit = runBlocking {
         dao.insertSecurityKey(key("key-a", version = 1))
         dao.insertSecurityKey(key("key-b", version = 1))
         dao.insertSecurityKey(key("key-c", version = 1))
@@ -77,7 +77,7 @@ class SecurityKeyDaoInstrumentedTest {
     }
 
     @Test
-    fun envelopeAndRotationProgressArePersistedTogether() = runBlocking {
+    fun envelopeAndRotationProgressArePersistedTogether(): Unit = runBlocking {
         val original = key("key-a", version = 1)
         dao.insertSecurityKey(original)
 
@@ -118,7 +118,7 @@ class SecurityKeyDaoInstrumentedTest {
     }
 
     @Test
-    fun staleEnvelopeCannotAdvanceRotationProgress() = runBlocking {
+    fun staleEnvelopeCannotAdvanceRotationProgress(): Unit = runBlocking {
         dao.insertSecurityKey(key("key-a", version = 3))
 
         val attemptedUpdate = key("key-a", version = 2)
@@ -159,7 +159,7 @@ class SecurityKeyDaoInstrumentedTest {
     }
 
     @Test
-    fun unfinishedRotationsAreObservableForRecovery() = runBlocking {
+    fun unfinishedRotationsAreObservableForRecovery(): Unit = runBlocking {
         dao.insertRotation(
             rotation("rotation-pending", "PENDING")
         )
@@ -179,7 +179,7 @@ class SecurityKeyDaoInstrumentedTest {
     }
 
     @Test
-    fun staleRotationSnapshotsCannotChangeTransitionStates() = runBlocking {
+    fun staleRotationSnapshotsCannotChangeTransitionStates(): Unit = runBlocking {
         dao.insertRotation(rotation("rotation-resume-stale", "PENDING"))
         dao.insertRotation(rotation("rotation-pause-stale", "IN_PROGRESS"))
         dao.insertRotation(rotation("rotation-complete-stale", "IN_PROGRESS"))

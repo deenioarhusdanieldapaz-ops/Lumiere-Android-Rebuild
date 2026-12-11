@@ -1,5 +1,7 @@
 package app.lumiere.lifemanager.security
 
+import app.lumiere.lifemanager.DatabaseLifecycleManager
+
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -12,7 +14,8 @@ import kotlinx.coroutines.sync.withLock
 class KeyRotationManager(
     private val dao: SecurityKeyDao,
     private val keyManagement: KeyManagement,
-    private val clock: () -> Long = { System.currentTimeMillis() }
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val lifecycleManager: DatabaseLifecycleManager? = null
 ) {
     companion object {
         private val operationMutex = Mutex()
@@ -20,17 +23,18 @@ class KeyRotationManager(
 
     suspend fun createDataKey(purpose: String): GeneratedDataKey =
         operationMutex.withLock {
+            withActiveDao { activeDao ->
             require(purpose.isNotBlank() && purpose.length <= 64) {
                 "Finalidade da chave inválida."
             }
 
-            val version = dao.getLatestCompletedTargetVersion() ?: 1
+            val version = activeDao.getLatestCompletedTargetVersion() ?: 1
             val masterKey = requireMasterKey(version)
             val generated = KeyEnvelope.create(masterKey, version)
             val now = clock()
             val envelope = generated.envelope
 
-            dao.insertSecurityKeyWhenIdle(
+            activeDao.insertSecurityKeyWhenIdle(
                 key = SecurityKeyEntity(
                     keyId = envelope.keyId,
                     formatVersion = envelope.formatVersion,
@@ -45,11 +49,30 @@ class KeyRotationManager(
                 expectedCurrentVersion = version
             )
             generated
+            }
         }
 
-    suspend fun startRotation(targetVersion: Int): KeyRotationEntity =
-        operationMutex.withLock {
-            val sourceVersion = dao.getLatestCompletedTargetVersion() ?: 1
+    suspend fun startRotation(
+        targetVersion: Int,
+        operationId: String = UUID.randomUUID().toString()
+    ): KeyRotationEntity = operationMutex.withLock {
+        withActiveDao { activeDao ->
+            require(operationId.isNotBlank() && operationId.length <= 128) {
+                "Identificador da rotação inválido."
+            }
+
+            val existing = activeDao.getRotation(operationId)
+            if (existing != null) {
+                require(
+                    existing.targetVersion == targetVersion &&
+                        existing.status in setOf("PENDING", "IN_PROGRESS", "PAUSED", "COMPLETED")
+                ) {
+                    "O identificador já pertence a outra operação ou a uma rotação não retomável."
+                }
+                return@withActiveDao existing
+            }
+
+            val sourceVersion = activeDao.getLatestCompletedTargetVersion() ?: 1
 
             require(targetVersion > sourceVersion) {
                 "A versão de destino tem de ser superior à versão ativa."
@@ -62,7 +85,7 @@ class KeyRotationManager(
 
             val now = clock()
             val rotation = KeyRotationEntity(
-                operationId = UUID.randomUUID().toString(),
+                operationId = operationId,
                 sourceVersion = sourceVersion,
                 targetVersion = targetVersion,
                 status = "PENDING",
@@ -72,18 +95,20 @@ class KeyRotationManager(
                 updatedAtEpochMillis = now
             )
 
-            dao.startRotationWhenIdle(rotation)
+            activeDao.startRotationWhenIdle(rotation)
         }
+          }
 
     suspend fun resumeRotation(
         operationId: String,
         batchSize: Int = 25
     ): KeyRotationEntity = operationMutex.withLock {
+        withActiveDao { activeDao ->
         require(batchSize in 1..500) {
             "Tamanho de lote inválido."
         }
 
-        var rotation = dao.getRotation(operationId)
+        var rotation = activeDao.getRotation(operationId)
             ?: throw IllegalArgumentException("Operação não encontrada.")
 
         require(rotation.status in setOf("PENDING", "IN_PROGRESS", "PAUSED")) {
@@ -94,7 +119,7 @@ class KeyRotationManager(
         val newMasterKey = requireMasterKey(rotation.targetVersion)
 
         val resumedAt = clock()
-        val resumed = dao.resumeRotationIfUnchanged(
+        val resumed = activeDao.resumeRotationIfUnchanged(
             operationId = rotation.operationId,
             sourceVersion = rotation.sourceVersion,
             targetVersion = rotation.targetVersion,
@@ -115,7 +140,7 @@ class KeyRotationManager(
 
         try {
             while (true) {
-                val batch = dao.getNextActiveKeysForVersion(
+                val batch = activeDao.getNextActiveKeysForVersion(
                     version = rotation.sourceVersion,
                     afterKeyId = rotation.lastProcessedKeyId,
                     limit = batchSize
@@ -156,29 +181,29 @@ class KeyRotationManager(
                         lastErrorCode = null
                     )
 
-                    dao.persistRotationProgress(updatedKey, nextRotation)
+                    activeDao.persistRotationProgress(updatedKey, nextRotation)
                     rotation = nextRotation
                 }
             }
 
-            check(dao.countActiveKeysForVersion(rotation.sourceVersion) == 0) {
+            check(activeDao.countActiveKeysForVersion(rotation.sourceVersion) == 0) {
                 "Ainda existem envelopes ativos na versão antiga."
             }
-            check(dao.completeRotationIfNoSourceKeys(
+            check(activeDao.completeRotationIfNoSourceKeys(
                 rotation = rotation,
                 updatedAtEpochMillis = clock()
             )) {
                 "A rotação não pôde ser concluída com segurança."
             }
 
-            return@withLock dao.getRotation(operationId)
+            return@withActiveDao activeDao.getRotation(operationId)
                 ?: error("O registo da rotação desapareceu.")
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            val latest = dao.getRotation(operationId)
+            val latest = activeDao.getRotation(operationId)
             if (latest?.status == "IN_PROGRESS") {
-                dao.pauseRotationIfUnchanged(
+                activeDao.pauseRotationIfUnchanged(
                     operationId = latest.operationId,
                     sourceVersion = latest.sourceVersion,
                     targetVersion = latest.targetVersion,
@@ -190,6 +215,26 @@ class KeyRotationManager(
                 )
             }
             throw error
+        }
+    }
+      }
+
+
+    suspend fun findRotation(operationId: String): KeyRotationEntity? =
+        operationMutex.withLock {
+            withActiveDao { activeDao ->
+                activeDao.getRotation(operationId)
+            }
+        }
+
+    private suspend fun <T> withActiveDao(
+        block: suspend (SecurityKeyDao) -> T
+    ): T {
+        val manager = lifecycleManager
+            ?: return block(dao)
+
+        return manager.withOperation { session ->
+            block(session.database.securityKeyDao())
         }
     }
 
