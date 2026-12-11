@@ -167,6 +167,10 @@ sealed interface CardContractValidation {
     data class Invalid(val reasons: List<String>) : CardContractValidation
 }
 
+/**
+ * Structural validation only. A Valid result does not authenticate the producer, prove data
+ * correctness, establish privacy classification, or authorize an action.
+ */
 object UniversalCardContractValidator {
     private fun textLength(value: String): Int = value.codePointCount(0, value.length)
 
@@ -274,6 +278,28 @@ object UniversalCardContractValidator {
 
         return if (errors.isEmpty()) CardContractValidation.Valid
         else CardContractValidation.Invalid(errors)
+    }
+}
+
+/**
+ * A presentation-safe feed. Its private constructor ensures the UI receives only L0 cards.
+ * Producers must create a new feed whenever the source data changes.
+ */
+class PublicCardFeed private constructor(
+    val cards: List<UniversalCard>
+) {
+    companion object {
+        fun from(sourceCards: Iterable<UniversalCard>): PublicCardFeed {
+            val publicCards = sourceCards
+                .filter { CardAccessPolicy.canDisplay(it.privacyLevel, CardPrivacyLevel.L0) }
+                .map { card ->
+                    card.copy(
+                        secondaryActions = card.secondaryActions.toList(),
+                        metadata = card.metadata.toMap()
+                    )
+                }
+            return PublicCardFeed(publicCards)
+        }
     }
 }
 
