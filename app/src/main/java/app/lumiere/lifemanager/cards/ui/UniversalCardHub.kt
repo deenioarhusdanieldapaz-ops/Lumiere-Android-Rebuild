@@ -46,7 +46,7 @@ private val CardSurface = Color(0xFF141414)
 private val CardBorder = Color(0xFF34302A)
 
 /** Typed destinations keep each card variant routed to its own future module. */
-private enum class CardDestination(val title: String) {
+internal enum class CardDestination(val title: String) {
     SUMMARY("Indicadores"),
     TASKS("Tarefas"),
     HABITS("Hábitos"),
@@ -58,7 +58,7 @@ private enum class CardDestination(val title: String) {
     ENTITIES("Elementos")
 }
 
-private fun destinationFor(variant: UniversalCardVariant): CardDestination =
+internal fun destinationFor(variant: UniversalCardVariant): CardDestination =
     when (variant) {
         UniversalCardVariant.SUMMARY -> CardDestination.SUMMARY
         UniversalCardVariant.TASK -> CardDestination.TASKS
