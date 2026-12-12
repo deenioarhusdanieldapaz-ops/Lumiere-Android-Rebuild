@@ -126,11 +126,15 @@ class FormDraftRepository(
 
     suspend fun loadDraft(
         draftId: String,
+        moduleId: String,
+        formId: String,
         expectedSchemaVersion: Int? = null
     ): FormDraftLoadResult {
         requireValidIdentifier(draftId)
+        requireValidIdentifier(moduleId)
+        requireValidIdentifier(formId)
         val entity = lifecycleManager.withOperation {
-            it.database.formDraftDao().findById(draftId)
+            it.database.formDraftDao().findByIdentity(draftId, moduleId, formId)
         } ?: return FormDraftLoadResult.NotFound
 
         if (entity.status == STATUS_SUBMITTED) return FormDraftLoadResult.Submitted
@@ -195,23 +199,22 @@ class FormDraftRepository(
         }
     }
 
-    suspend fun markSubmittedAfterPersistenceConfirmed(
-        draftId: String,
-        persistenceConfirmed: Boolean
-    ): Boolean {
-        require(persistenceConfirmed) {
-            "O módulo proprietário tem de confirmar a persistência antes de concluir o rascunho."
-        }
-        requireValidIdentifier(draftId)
-        return lifecycleManager.withOperation {
-            it.database.formDraftDao().markSubmitted(draftId, clock()) == 1
-        }
-    }
+    /**
+     * Submission completion remains unavailable until the owning module supplies a
+     * non-forgeable persistence receipt through its approved module-owned contract.
+     * This repository deliberately does not accept a caller-provided Boolean.
+     */
 
-    suspend fun discardExplicitly(draftId: String): Boolean {
+    suspend fun discardExplicitly(
+        draftId: String,
+        moduleId: String,
+        formId: String
+    ): Boolean {
         requireValidIdentifier(draftId)
+        requireValidIdentifier(moduleId)
+        requireValidIdentifier(formId)
         return lifecycleManager.withOperation {
-            it.database.formDraftDao().deleteExplicitly(draftId) == 1
+            it.database.formDraftDao().deleteExplicitly(draftId, moduleId, formId) == 1
         }
     }
 
