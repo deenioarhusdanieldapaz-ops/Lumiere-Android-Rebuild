@@ -149,7 +149,8 @@ sealed interface FormSessionEvent {
     data class ValidationFinished(
         val issues: List<FormSessionIssue>,
         val validatedSectionIndex: Int? = null,
-        val isFinalStep: Boolean = true
+        val isFinalStep: Boolean = true,
+        internal val validationReceipt: Any? = null
     ) : FormSessionEvent
     data object SubmissionStarted : FormSessionEvent
     /** This event is accepted only after the owning module confirms durable persistence. */
@@ -299,6 +300,10 @@ object FormSessionStateMachine {
                             }
                         ) {
                             reject("INVALID_VALIDATION_ISSUES")
+                        } else if (issueSnapshot.isEmpty() &&
+                            !FormValidationEngine.isTrustedValidationReceipt(event.validationReceipt)
+                        ) {
+                            reject("UNTRUSTED_VALIDATION_RESULT")
                         } else if (session.mode == FormMode.MULTI_STEP &&
                             (event.validatedSectionIndex != session.currentSectionIndex ||
                                 event.isFinalStep != (session.currentSectionIndex == session.sectionCount - 1))
