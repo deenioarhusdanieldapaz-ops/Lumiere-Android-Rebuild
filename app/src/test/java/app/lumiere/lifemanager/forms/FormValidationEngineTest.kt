@@ -195,9 +195,10 @@ class FormValidationEngineTest {
             (unknown as FormValidationResult.Rejected).reasons
         )
         val wrongType = FormValidationEngine.validate(form, mapOf("amount" to FormValue.Text("10")))
+        assertTrue(wrongType is FormValidationResult.Completed)
         assertEquals(
-            listOf("FIELD_VALUE_TYPE_MISMATCH"),
-            (wrongType as FormValidationResult.Rejected).reasons
+            "VALUE_TYPE_MISMATCH",
+            (wrongType as FormValidationResult.Completed).issues.single().code
         )
     }
 
