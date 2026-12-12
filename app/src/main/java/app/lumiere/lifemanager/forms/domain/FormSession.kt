@@ -4,6 +4,7 @@ import java.util.Collections
 import java.util.LinkedHashMap
 
 private val FORM_SESSION_CODE = Regex("[A-Z][A-Z0-9_]{0,63}")
+private const val MAX_SESSION_ISSUES = 512
 
 enum class FormSessionStatus {
     INITIALIZING,
@@ -183,6 +184,8 @@ object FormSessionStateMachine {
                     reject("SECTION_NAVIGATION_NOT_ALLOWED")
                 } else if (event.index !in 0 until session.sectionCount) {
                     reject("SECTION_INDEX_OUT_OF_RANGE")
+                } else if (event.index > session.currentSectionIndex + 1) {
+                    reject("SECTION_FORWARD_SKIP_NOT_ALLOWED")
                 } else {
                     accept(
                         session.changed(
@@ -218,7 +221,10 @@ object FormSessionStateMachine {
                 if (session.status != FormSessionStatus.VALIDATING) {
                     reject("VALIDATION_RESULT_NOT_EXPECTED")
                 } else {
-                    // Snapshot producer-owned diagnostics before validating or retaining them.
+                    // Bound producer-owned diagnostics before allocating a defensive snapshot.
+                    if (event.issues.size > MAX_SESSION_ISSUES) {
+                        reject("TOO_MANY_VALIDATION_ISSUES")
+                    } else {
                     val issueSnapshot = ArrayList(event.issues)
                     val duplicateIssues = issueSnapshot
                         .map { it.fieldId to it.code }
@@ -242,6 +248,7 @@ object FormSessionStateMachine {
                                 issues = issues
                             )
                         )
+                    }
                     }
                 }
             }
@@ -345,7 +352,8 @@ object FormSessionStateMachine {
         FormSessionStatus.VALIDATING,
         FormSessionStatus.READY_TO_SUBMIT,
         FormSessionStatus.SUBMISSION_FAILED,
-        FormSessionStatus.CONFLICT
+        FormSessionStatus.CONFLICT,
+        FormSessionStatus.SUBMITTING
     )
 
     private val RESUMABLE_STATUSES = setOf(
