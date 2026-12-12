@@ -37,23 +37,36 @@ object FormValidationEngine {
         if (values.keys.any { it !in fields }) {
             return FormValidationResult.Rejected(listOf("UNKNOWN_VALUE_FIELD_ID"))
         }
+        val issues = linkedSetOf<FormSessionIssue>()
+        val invalidValueFields = mutableSetOf<String>()
         values.forEach { (id, value) ->
             val field = fields.getValue(id)
-            if (!bounded(value)) return FormValidationResult.Rejected(listOf("FIELD_VALUE_OUT_OF_BOUNDS"))
-            if (value != null && !accepts(field.type, value)) {
-                return FormValidationResult.Rejected(listOf("FIELD_VALUE_TYPE_MISMATCH"))
+            if (!bounded(value)) {
+                issues += FormSessionIssue(id, "VALUE_OUT_OF_BOUNDS")
+                invalidValueFields += id
+            } else if (value != null && !accepts(field.type, value)) {
+                issues += FormSessionIssue(id, "VALUE_TYPE_MISMATCH")
+                invalidValueFields += id
+            } else if (value is FormValue.Selection &&
+                field.type != FormFieldType.TAGS &&
+                value.selectedIds.any { selected -> field.formatting.options.none { it.optionId == selected } }
+            ) {
+                issues += FormSessionIssue(id, "INVALID_SELECTION")
+                invalidValueFields += id
+            } else if (value is FormValue.Selection &&
+                field.type == FormFieldType.SINGLE_SELECTION && value.selectedIds.size > 1
+            ) {
+                issues += FormSessionIssue(id, "INVALID_SELECTION")
+                invalidValueFields += id
             }
         }
         val current = definition.fields.associate { field ->
             val value = values[field.fieldId]
-            field.fieldId to when (value) {
-                is FormValue.Selection -> value.copy(
-                    selectedIds = Collections.unmodifiableList(ArrayList(value.selectedIds))
-                )
-                else -> value
-            }
+            field.fieldId to if (value is FormValue.Selection &&
+                value.selectedIds.size <= MAX_VALIDATION_SELECTIONS
+            ) value.copy(selectedIds = Collections.unmodifiableList(ArrayList(value.selectedIds)))
+            else value
         }
-        val issues = linkedSetOf<FormSessionIssue>()
         val visibility = mutableMapOf<String, Boolean>()
 
         fun isVisible(id: String): Boolean {
@@ -72,6 +85,7 @@ object FormValidationEngine {
         definition.fields.forEach { field ->
             if (!isVisible(field.fieldId)) return@forEach
             val value = current[field.fieldId]
+            if (field.fieldId in invalidValueFields) return@forEach
             if (field.required && empty(value)) issues += FormSessionIssue(field.fieldId, "REQUIRED")
             (field.validationRules + definition.validationRules.filter {
                 it.targetFieldId == field.fieldId
@@ -81,7 +95,9 @@ object FormValidationEngine {
         }
 
         definition.relationalRules.forEach { rule ->
-            if (!isVisible(rule.sourceFieldId) || !isVisible(rule.targetFieldId)) return@forEach
+            if (!isVisible(rule.sourceFieldId) || !isVisible(rule.targetFieldId) ||
+                rule.sourceFieldId in invalidValueFields || rule.targetFieldId in invalidValueFields
+            ) return@forEach
             val source = current[rule.sourceFieldId]
             val target = current[rule.targetFieldId]
             when (rule.operator) {
@@ -114,12 +130,17 @@ object FormValidationEngine {
         if (session.formId != definition.formId || session.moduleId != definition.moduleId ||
             session.schemaVersion != definition.schemaVersion
         ) return FormValidationSessionResult.Rejected(listOf("FORM_SESSION_DEFINITION_MISMATCH"))
+        val checked = FormDefinitionValidator.validateAndSnapshot(definition)
+        if (checked is FormDefinitionValidation.Invalid) {
+            return FormValidationSessionResult.Rejected(checked.reasons)
+        }
+        val safeDefinition = (checked as FormDefinitionValidation.Valid).snapshot
         val started = FormSessionStateMachine.transition(session, FormSessionEvent.ValidationStarted)
         if (started is FormSessionTransition.Rejected) {
             return FormValidationSessionResult.Rejected(listOf(started.reason))
         }
         val validating = (started as FormSessionTransition.Accepted).session
-        return when (val result = validate(definition, validating.values)) {
+        return when (val result = validate(safeDefinition, validating.values)) {
             is FormValidationResult.Rejected -> FormValidationSessionResult.Rejected(result.reasons)
             is FormValidationResult.Completed -> {
                 val finished = FormSessionStateMachine.transition(
