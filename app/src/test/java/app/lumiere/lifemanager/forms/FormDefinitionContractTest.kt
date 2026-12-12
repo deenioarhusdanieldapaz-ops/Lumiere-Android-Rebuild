@@ -4,6 +4,11 @@ import app.lumiere.lifemanager.forms.domain.FormContractValidation
 import app.lumiere.lifemanager.forms.domain.FormDefinition
 import app.lumiere.lifemanager.forms.domain.FormDefinitionValidator
 import app.lumiere.lifemanager.forms.domain.FormFieldDefinition
+import app.lumiere.lifemanager.forms.domain.FormFieldFormatting
+import app.lumiere.lifemanager.forms.domain.FormOption
+import app.lumiere.lifemanager.forms.domain.FormValidationCode
+import app.lumiere.lifemanager.forms.domain.FormValidationRule
+import app.lumiere.lifemanager.forms.domain.immutableSnapshot
 import app.lumiere.lifemanager.forms.domain.FormFieldType
 import app.lumiere.lifemanager.forms.domain.FormModePolicy
 import app.lumiere.lifemanager.forms.domain.FormPrivacyLevel
@@ -16,6 +21,7 @@ import app.lumiere.lifemanager.forms.domain.FormVisibilityOperator
 import app.lumiere.lifemanager.forms.domain.FormVisibilityRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class FormDefinitionContractTest {
@@ -92,6 +98,121 @@ class FormDefinitionContractTest {
             )
         )
         assertInvalid(definition(listOf(field)), "UNKNOWN_VISIBILITY_DEPENDENCY")
+    }
+
+    @Test
+    fun immutableSnapshotDefensivelyCopiesNestedCollections() {
+        val mutableIds = mutableListOf("cash")
+        val mutableOptions = mutableListOf(FormOption("cash", "Dinheiro"))
+        val mutableAttributes = mutableMapOf("mask" to "currency")
+        val mutableRules = mutableListOf<FormValidationRule>()
+        val field = FormFieldDefinition(
+            fieldId = "payment",
+            sectionId = "main",
+            type = FormFieldType.SINGLE_SELECTION,
+            label = "Pagamento",
+            classification = FormPrivacyLevel.L2,
+            initialValue = FormValue.Selection(mutableIds),
+            formatting = FormFieldFormatting(
+                options = mutableOptions,
+                attributes = mutableAttributes
+            ),
+            validationRules = mutableRules
+        )
+        val originalFields = mutableListOf(field)
+        val originalSections = mutableListOf(FormSectionDefinition("main", "Principal", 0))
+        val frozen = definition(originalFields).copy(sections = originalSections).immutableSnapshot()
+
+        mutableIds += "bank"
+        mutableOptions += FormOption("bank", "Banco")
+        mutableAttributes["mask"] = "changed"
+        mutableRules += FormValidationRule("late", FormValidationCode.MIN_LENGTH, "payment", mapOf("value" to "1"))
+        originalFields.clear()
+        originalSections.clear()
+
+        val frozenField = frozen.fields.single()
+        assertEquals(listOf("cash"), (frozenField.initialValue as FormValue.Selection).selectedIds)
+        assertEquals(listOf("cash"), frozenField.formatting.options.map { it.optionId })
+        assertEquals("currency", frozenField.formatting.attributes["mask"])
+        assertTrue(frozenField.validationRules.isEmpty())
+        assertEquals(1, frozen.sections.size)
+        try {
+            (frozen.fields as MutableList<FormFieldDefinition>).clear()
+            fail("A lista congelada aceitou alteração.")
+        } catch (_: UnsupportedOperationException) {
+            // Expected: snapshot collections are read-only.
+        }
+    }
+
+    @Test
+    fun acceptsStrictlyTypedTemporalValues() {
+        val base = definition().fields.single()
+        val temporalFields = listOf(
+            base.copy(fieldId = "date", type = FormFieldType.DATE, initialValue = FormValue.DateValue("2026-12-12")),
+            base.copy(fieldId = "time", type = FormFieldType.TIME, initialValue = FormValue.TimeValue("09:30:00")),
+            base.copy(fieldId = "datetime", type = FormFieldType.DATE_TIME, initialValue = FormValue.DateTimeValue("2026-12-12T09:30:00Z")),
+            base.copy(fieldId = "interval", type = FormFieldType.DATE_TIME_INTERVAL, initialValue = FormValue.DateTimeIntervalValue("2026-12-12T09:00:00Z", "2026-12-12T10:00:00Z")),
+            base.copy(fieldId = "duration", type = FormFieldType.DURATION, initialValue = FormValue.DurationValue(3600)),
+            base.copy(fieldId = "frequency", type = FormFieldType.FREQUENCY, initialValue = FormValue.FrequencyValue(2, app.lumiere.lifemanager.forms.domain.FormFrequencyUnit.WEEK))
+        )
+        assertEquals(FormContractValidation.Valid, FormDefinitionValidator.validate(definition(temporalFields)))
+    }
+
+    @Test
+    fun rejectsMalformedTemporalValue() {
+        val field = definition().fields.single().copy(
+            type = FormFieldType.DATE,
+            initialValue = FormValue.DateValue("12/12/2026")
+        )
+        assertInvalid(definition(listOf(field)), "INITIAL_VALUE_TYPE_MISMATCH")
+    }
+
+    @Test
+    fun rejectsSelectionValuesOutsideDeclaredOptions() {
+        val field = definition().fields.single().copy(
+            type = FormFieldType.SINGLE_SELECTION,
+            initialValue = FormValue.Selection(listOf("unknown")),
+            formatting = FormFieldFormatting(options = listOf(FormOption("cash", "Dinheiro")))
+        )
+        assertInvalid(definition(listOf(field)), "UNKNOWN_INITIAL_SELECTION")
+    }
+
+    @Test
+    fun rejectsMultipleValuesForSingleSelection() {
+        val field = definition().fields.single().copy(
+            type = FormFieldType.SINGLE_SELECTION,
+            initialValue = FormValue.Selection(listOf("cash", "bank")),
+            formatting = FormFieldFormatting(options = listOf(
+                FormOption("cash", "Dinheiro"), FormOption("bank", "Banco")
+            ))
+        )
+        assertInvalid(definition(listOf(field)), "TOO_MANY_SINGLE_SELECTION_VALUES")
+    }
+
+    @Test
+    fun rejectsCircularVisibilityDependencies() {
+        val first = definition().fields.single().copy(
+            fieldId = "first",
+            type = FormFieldType.SHORT_TEXT,
+            initialValue = null,
+            visibility = FormVisibilityRule("second", FormVisibilityOperator.IS_SET)
+        )
+        val second = first.copy(
+            fieldId = "second",
+            visibility = FormVisibilityRule("first", FormVisibilityOperator.IS_SET)
+        )
+        assertInvalid(definition(listOf(first, second)), "VISIBILITY_DEPENDENCY_CYCLE")
+    }
+
+    @Test
+    fun rejectsMalformedValidationRuleParameters() {
+        val rule = FormValidationRule(
+            ruleId = "pattern",
+            code = FormValidationCode.PATTERN,
+            targetFieldId = "amount",
+            parameters = mapOf("value" to "[")
+        )
+        assertInvalid(definition().copy(validationRules = listOf(rule)), "INVALID_VALIDATION_RULE_PARAMETERS")
     }
 
     @Test
