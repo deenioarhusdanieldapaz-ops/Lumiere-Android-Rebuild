@@ -42,6 +42,8 @@ object FormValidationEngine {
             return FormValidationResult.Rejected(listOf("TOO_MANY_VALIDATION_VALUES"))
         }
         val fields = definition.fields.associateBy { it.fieldId }
+        val orderedSections = definition.sections.sortedBy { it.position }
+        val sectionIndexes = orderedSections.mapIndexed { index, section -> section.sectionId to index }.toMap()
         if (suppliedValues.keys.any { it !in fields }) {
             return FormValidationResult.Rejected(listOf("UNKNOWN_VALUE_FIELD_ID"))
         }
@@ -104,8 +106,10 @@ object FormValidationEngine {
         }
 
         definition.relationalRules.forEach { rule ->
-            if (sectionId != null && fields.getValue(rule.targetFieldId).sectionId != sectionId) {
-                return@forEach
+            if (sectionId != null) {
+                val sourceIndex = sectionIndexes[fields.getValue(rule.sourceFieldId).sectionId] ?: return@forEach
+                val targetIndex = sectionIndexes[fields.getValue(rule.targetFieldId).sectionId] ?: return@forEach
+                if (maxOf(sourceIndex, targetIndex) != sectionIndexes[sectionId]) return@forEach
             }
             if (!isVisible(rule.sourceFieldId) || !isVisible(rule.targetFieldId) ||
                 rule.sourceFieldId in invalidValueFields || rule.targetFieldId in invalidValueFields
