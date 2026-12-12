@@ -1,6 +1,11 @@
 package app.lumiere.lifemanager.forms.domain
 
 import java.math.BigDecimal
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.OffsetDateTime
+import java.util.Collections
+import java.util.LinkedHashMap
 
 private val FORM_STABLE_ID = Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 private const val CURRENT_FORM_SCHEMA_VERSION = 1
@@ -48,6 +53,12 @@ sealed interface FormValue {
         }
     }
     data class BooleanValue(val value: Boolean) : FormValue
+    data class DateValue(val isoDate: String) : FormValue
+    data class TimeValue(val isoTime: String) : FormValue
+    data class DateTimeValue(val isoDateTime: String) : FormValue
+    data class DateTimeIntervalValue(val start: String, val end: String) : FormValue
+    data class DurationValue(val seconds: Long, val nanos: Int = 0) : FormValue
+    data class FrequencyValue(val intervalCount: Int, val unit: FormFrequencyUnit) : FormValue
     data class Selection(val selectedIds: List<String>) : FormValue
     /** A provider reference only; attachment bytes and filesystem paths are never embedded. */
     data class Reference(
@@ -56,6 +67,8 @@ sealed interface FormValue {
         val referenceType: String
     ) : FormValue
 }
+
+enum class FormFrequencyUnit { MINUTE, HOUR, DAY, WEEK, MONTH, YEAR }
 
 enum class FormPrivacyLevel { L0, L1, L2, L3 }
 
@@ -147,6 +160,39 @@ data class FormDefinition(
     val submissionPolicy: FormSubmissionPolicy
 )
 
+/**
+ * Returns a deep, read-only snapshot. Consumers must retain and use this snapshot after
+ * validation rather than the producer-owned definition and collections.
+ */
+fun FormDefinition.immutableSnapshot(): FormDefinition {
+    fun <T> immutableList(values: List<T>): List<T> =
+        Collections.unmodifiableList(ArrayList(values))
+    fun immutableMap(values: Map<String, String>): Map<String, String> =
+        Collections.unmodifiableMap(LinkedHashMap(values))
+    fun freezeRule(rule: FormValidationRule) =
+        rule.copy(parameters = immutableMap(rule.parameters))
+    fun freezeValue(value: FormValue?): FormValue? = when (value) {
+        is FormValue.Selection -> value.copy(selectedIds = immutableList(value.selectedIds))
+        else -> value
+    }
+    val frozenFields = fields.map { field ->
+        field.copy(
+            initialValue = freezeValue(field.initialValue),
+            validationRules = immutableList(field.validationRules.map(::freezeRule)),
+            permissions = immutableList(field.permissions.toList()),
+            formatting = field.formatting.copy(
+                options = immutableList(field.formatting.options.toList()),
+                attributes = immutableMap(field.formatting.attributes)
+            )
+        )
+    }
+    return copy(
+        sections = immutableList(sections.toList()),
+        fields = immutableList(frozenFields),
+        validationRules = immutableList(validationRules.map(::freezeRule))
+    )
+}
+
 sealed interface FormContractValidation {
     data object Valid : FormContractValidation
     data class Invalid(val reasons: List<String>) : FormContractValidation
@@ -157,7 +203,8 @@ sealed interface FormContractValidation {
  * authorize submission, or prove that a module accepts the supplied values.
  */
 object FormDefinitionValidator {
-    fun validate(definition: FormDefinition): FormContractValidation {
+    fun validate(input: FormDefinition): FormContractValidation {
+        val definition = input.immutableSnapshot()
         val errors = linkedSetOf<String>()
         fun validId(value: String) = FORM_STABLE_ID.matches(value)
         fun validText(value: String, max: Int) =
@@ -207,6 +254,25 @@ object FormDefinitionValidator {
             if (field.initialValue != null && !accepts(field.type, field.initialValue)) {
                 errors += "INITIAL_VALUE_TYPE_MISMATCH"
             }
+            if (field.initialValue is FormValue.Selection) {
+                val selectedIds = field.initialValue.selectedIds
+                val optionIds = field.formatting.options.map { it.optionId }.toSet()
+                if (selectedIds.distinct().size != selectedIds.size) {
+                    errors += "DUPLICATE_INITIAL_SELECTION"
+                }
+                if (selectedIds.any { it !in optionIds }) {
+                    errors += "UNKNOWN_INITIAL_SELECTION"
+                }
+                if (field.type == FormFieldType.SINGLE_SELECTION && selectedIds.size > 1) {
+                    errors += "TOO_MANY_SINGLE_SELECTION_VALUES"
+                }
+                if (field.required && selectedIds.isEmpty()) {
+                    errors += "REQUIRED_SELECTION_EMPTY"
+                }
+            }
+            if (field.type in SELECTION_FIELD_TYPES && field.formatting.options.isEmpty()) {
+                errors += "SELECTION_OPTIONS_REQUIRED"
+            }
             field.visibility?.let { visibility ->
                 if (visibility.dependsOnFieldId !in fieldIds) errors += "UNKNOWN_VISIBILITY_DEPENDENCY"
                 if (visibility.dependsOnFieldId == field.fieldId) errors += "SELF_VISIBILITY_DEPENDENCY"
@@ -234,6 +300,11 @@ object FormDefinitionValidator {
             ) errors += "FIELD_RULE_TARGET_MISMATCH"
         }
 
+        val visibilityDependencies = definition.fields.associate { field ->
+            field.fieldId to field.visibility?.dependsOnFieldId
+        }
+        if (hasVisibilityCycle(visibilityDependencies)) errors += "VISIBILITY_DEPENDENCY_CYCLE"
+
         val allRules = definition.validationRules + definition.fields.flatMap { it.validationRules }
         if (allRules.size > MAX_RULES) errors += "TOO_MANY_FORM_RULES"
         if (allRules.map { it.ruleId }.distinct().size != allRules.size) {
@@ -247,10 +318,49 @@ object FormDefinitionValidator {
             if (rule.parameters.keys.any { !validId(it) }) {
                 errors += "INVALID_VALIDATION_PARAMETER_KEY"
             }
+            if (!validRuleParameters(rule)) errors += "INVALID_VALIDATION_RULE_PARAMETERS"
         }
 
         return if (errors.isEmpty()) FormContractValidation.Valid
         else FormContractValidation.Invalid(errors.toList())
+    }
+
+    private val SELECTION_FIELD_TYPES = setOf(
+        FormFieldType.SINGLE_SELECTION, FormFieldType.MULTI_SELECTION,
+        FormFieldType.SEARCHABLE_LIST, FormFieldType.EXCLUSIVE_OPTIONS,
+        FormFieldType.PRIORITY, FormFieldType.STATE, FormFieldType.CATEGORY,
+        FormFieldType.TAGS
+    )
+
+    private fun hasVisibilityCycle(dependencies: Map<String, String?>): Boolean {
+        val visiting = mutableSetOf<String>()
+        val visited = mutableSetOf<String>()
+        fun visit(fieldId: String): Boolean {
+            if (fieldId in visiting) return true
+            if (fieldId in visited) return false
+            visiting += fieldId
+            val dependency = dependencies[fieldId]
+            if (dependency != null && visit(dependency)) return true
+            visiting -= fieldId
+            visited += fieldId
+            return false
+        }
+        return dependencies.keys.any(::visit)
+    }
+
+    private fun validRuleParameters(rule: FormValidationRule): Boolean {
+        if (rule.parameters.keys != setOf("value")) return false
+        val value = rule.parameters["value"] ?: return false
+        return when (rule.code) {
+            FormValidationCode.MIN_LENGTH, FormValidationCode.MAX_LENGTH,
+            FormValidationCode.MIN_SELECTIONS, FormValidationCode.MAX_SELECTIONS ->
+                value.toIntOrNull()?.let { it >= 0 } == true
+            FormValidationCode.MIN_VALUE, FormValidationCode.MAX_VALUE ->
+                runCatching { BigDecimal(value) }.isSuccess
+            FormValidationCode.PATTERN -> runCatching { Regex(value) }.isSuccess
+            FormValidationCode.DATE_NOT_BEFORE, FormValidationCode.DATE_NOT_AFTER ->
+                runCatching { LocalDate.parse(value) }.isSuccess
+        }
     }
 
     private fun accepts(type: FormFieldType, value: FormValue): Boolean = when (type) {
@@ -258,6 +368,20 @@ object FormDefinitionValidator {
         FormFieldType.DECIMAL, FormFieldType.CURRENCY, FormFieldType.PERCENTAGE,
         FormFieldType.QUANTITY, FormFieldType.FINANCIAL -> value is FormValue.Decimal
         FormFieldType.TOGGLE, FormFieldType.CHECKBOX -> value is FormValue.BooleanValue
+        FormFieldType.DATE -> value is FormValue.DateValue &&
+            runCatching { LocalDate.parse(value.isoDate) }.isSuccess
+        FormFieldType.TIME -> value is FormValue.TimeValue &&
+            runCatching { LocalTime.parse(value.isoTime) }.isSuccess
+        FormFieldType.DATE_TIME -> value is FormValue.DateTimeValue &&
+            runCatching { OffsetDateTime.parse(value.isoDateTime) }.isSuccess
+        FormFieldType.DATE_TIME_INTERVAL -> value is FormValue.DateTimeIntervalValue &&
+            runCatching {
+                OffsetDateTime.parse(value.start).isBefore(OffsetDateTime.parse(value.end))
+            }.getOrDefault(false)
+        FormFieldType.DURATION -> value is FormValue.DurationValue &&
+            value.seconds >= 0 && value.nanos in 0..999_999_999
+        FormFieldType.FREQUENCY -> value is FormValue.FrequencyValue &&
+            value.intervalCount > 0
         FormFieldType.SINGLE_SELECTION, FormFieldType.MULTI_SELECTION,
         FormFieldType.SEARCHABLE_LIST, FormFieldType.EXCLUSIVE_OPTIONS,
         FormFieldType.PRIORITY, FormFieldType.STATE, FormFieldType.CATEGORY,
