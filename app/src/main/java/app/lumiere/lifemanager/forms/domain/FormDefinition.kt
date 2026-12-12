@@ -16,6 +16,8 @@ private const val MAX_SECTIONS = 64
 private const val MAX_FIELDS = 256
 private const val MAX_RULES = 512
 private const val MAX_OPTIONS = 128
+private const val MAX_INITIAL_TEXT_LENGTH = 16_384
+private const val MAX_DECIMAL_LENGTH = 256
 
 enum class FormModePolicy {
     AUTOMATIC,
@@ -47,7 +49,7 @@ sealed interface FormValue {
     data class Integer(val value: Long) : FormValue
     data class Decimal(val exactValue: String) : FormValue {
         init {
-            require(exactValue.isNotBlank() && runCatching {
+            require(exactValue.isNotBlank() && exactValue.length <= MAX_DECIMAL_LENGTH && runCatching {
                 BigDecimal(exactValue)
             }.isSuccess) { "Valor decimal inválido." }
         }
@@ -208,6 +210,10 @@ sealed interface FormDefinitionValidation {
  * authorize submission, or prove that a module accepts the supplied values.
  */
 object FormDefinitionValidator {
+    /**
+     * Compatibility-only structural check. For processing, use validateAndSnapshot() and
+     * retain its returned snapshot; this method intentionally does not return that snapshot.
+     */
     fun validate(input: FormDefinition): FormContractValidation =
         when (val result = validateAndSnapshot(input)) {
             is FormDefinitionValidation.Valid -> FormContractValidation.Valid
@@ -290,6 +296,20 @@ object FormDefinitionValidator {
             if (field.initialValue != null && !accepts(field.type, field.initialValue)) {
                 errors += "INITIAL_VALUE_TYPE_MISMATCH"
             }
+            when (val initial = field.initialValue) {
+                is FormValue.Text ->
+                    if (initial.value.codePointCount(0, initial.value.length) > MAX_INITIAL_TEXT_LENGTH) {
+                        errors += "INITIAL_TEXT_TOO_LONG"
+                    }
+                is FormValue.Decimal ->
+                    if (initial.exactValue.length > MAX_DECIMAL_LENGTH) errors += "INITIAL_DECIMAL_TOO_LONG"
+                is FormValue.Selection -> {
+                    if (initial.selectedIds.size > MAX_OPTIONS ||
+                        initial.selectedIds.any { !FORM_STABLE_ID.matches(it) }
+                    ) errors += "INVALID_INITIAL_SELECTION_IDS"
+                }
+                else -> Unit
+            }
             if (field.initialValue is FormValue.Reference) {
                 val reference = field.initialValue
                 if (!validId(reference.providerId) ||
@@ -325,6 +345,15 @@ object FormDefinitionValidator {
                         FormVisibilityOperator.CONTAINS
                     ) && visibility.expectedValue.isNullOrBlank()
                 ) errors += "MISSING_VISIBILITY_EXPECTED_VALUE"
+                if (visibility.expectedValue != null &&
+                    (visibility.expectedValue.isBlank() ||
+                        visibility.expectedValue.codePointCount(0, visibility.expectedValue.length) > MAX_DESCRIPTION_LENGTH)
+                ) errors += "INVALID_VISIBILITY_EXPECTED_VALUE"
+                if (visibility.operator in setOf(
+                        FormVisibilityOperator.IS_SET,
+                        FormVisibilityOperator.IS_NOT_SET
+                    ) && visibility.expectedValue != null
+                ) errors += "UNEXPECTED_VISIBILITY_EXPECTED_VALUE"
             }
             if (field.permissions.any { !validId(it.capabilityId) }) {
                 errors += "INVALID_PERMISSION_REQUIREMENT"
