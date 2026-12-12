@@ -318,11 +318,14 @@ object FormSessionStateMachine {
                                     validatedSections -= session.currentSectionIndex
                                 }
                             }
+                            val allSectionsValidated = session.mode != FormMode.MULTI_STEP ||
+                                (0 until session.sectionCount).all { it in validatedSections }
                             accept(
                                 session.changed(
                                     status = when {
                                         issues.isNotEmpty() -> FormSessionStatus.VALIDATION_FAILED
-                                        session.mode == FormMode.MULTI_STEP && !event.isFinalStep ->
+                                        session.mode == FormMode.MULTI_STEP &&
+                                            (!event.isFinalStep || !allSectionsValidated) ->
                                             FormSessionStatus.EDITING
                                         else -> FormSessionStatus.READY_TO_SUBMIT
                                     },
