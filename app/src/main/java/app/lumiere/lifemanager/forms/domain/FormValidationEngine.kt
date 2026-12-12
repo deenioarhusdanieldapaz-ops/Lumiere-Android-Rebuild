@@ -26,6 +26,11 @@ sealed interface FormValidationSessionResult {
 
 /** Pure validator: no persistence, authorization, action execution, or submitted values in errors. */
 object FormValidationEngine {
+    private val successfulValidationReceipt = Any()
+
+    internal fun isTrustedValidationReceipt(receipt: Any?): Boolean =
+        receipt === successfulValidationReceipt
+
     fun validate(
         input: FormDefinition,
         values: Map<String, FormValue?>,
@@ -182,7 +187,8 @@ object FormValidationEngine {
                     FormSessionEvent.ValidationFinished(
                         issues = result.issues,
                         validatedSectionIndex = if (isMultiStep) validating.currentSectionIndex else null,
-                        isFinalStep = isFinalStep
+                        isFinalStep = isFinalStep,
+                        validationReceipt = if (result.issues.isEmpty()) successfulValidationReceipt else null
                     )
                 )
                 when (finished) {
