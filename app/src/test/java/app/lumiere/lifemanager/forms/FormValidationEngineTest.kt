@@ -221,7 +221,7 @@ class FormValidationEngineTest {
         val created = FormSessionStateMachine.create(form) as FormSessionCreation.Created
         val editing = (FormSessionStateMachine.transition(
             created.session, FormSessionEvent.InitializationCompleted
-        ) as app.lumiere.lifeManager.forms.domain.FormSessionTransition.Accepted)
+        ) as app.lumiere.lifemanager.forms.domain.FormSessionTransition.Accepted)
         val result = FormValidationEngine.validateSession(form, editing.session)
         assertTrue(result is FormValidationSessionResult.Completed)
         val validated = (result as FormValidationSessionResult.Completed).session
