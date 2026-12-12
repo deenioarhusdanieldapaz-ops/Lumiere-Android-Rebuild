@@ -56,7 +56,7 @@ class FormDraftRepository(
         ) { "Prazo de validade do rascunho inválido." }
 
         val existing = lifecycleManager.withOperation {
-            it.database.formDraftDao().findById(draftId)
+            it.database.formDraftDao().findByIdForWrite(draftId)
         }
         if (existing != null && existing.status == STATUS_ACTIVE &&
             existing.expiresAtEpochMillis <= now
