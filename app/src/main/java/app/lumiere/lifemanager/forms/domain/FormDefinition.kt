@@ -8,6 +8,7 @@ import java.util.Collections
 import java.util.LinkedHashMap
 
 private val FORM_STABLE_ID = Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+private val FORM_SESSION_CODE_FORMS = Regex("[A-Z][A-Z0-9_]{0,63}")
 private const val CURRENT_FORM_SCHEMA_VERSION = 1
 private const val MAX_FORM_TITLE_LENGTH = 160
 private const val MAX_FIELD_LABEL_LENGTH = 160
@@ -96,6 +97,26 @@ data class FormValidationRule(
     val parameters: Map<String, String> = emptyMap()
 )
 
+/** Typed cross-field comparisons and conditional requiredness; no executable expressions. */
+enum class FormRelationalOperator {
+    EQUALS, NOT_EQUALS, LESS_THAN, LESS_THAN_OR_EQUAL,
+    GREATER_THAN, GREATER_THAN_OR_EQUAL, CONTAINS,
+    REQUIRED_IF_SET, REQUIRED_IF_EQUALS, REQUIRED_IF_NOT_EQUALS
+}
+
+data class FormRelationalRule(
+    val ruleId: String,
+    /** Condition/left-hand field. */
+    val sourceFieldId: String,
+    val operator: FormRelationalOperator,
+    /** Right-hand/comparison field, or the field conditionally required. */
+    val targetFieldId: String,
+    /** Typed constant used only by REQUIRED_IF_EQUALS / REQUIRED_IF_NOT_EQUALS. */
+    val expectedValue: FormValue? = null,
+    /** Safe diagnostic code; never contains a submitted value. */
+    val code: String
+)
+
 data class FormOption(val optionId: String, val label: String)
 
 data class FormFieldFormatting(
@@ -159,7 +180,8 @@ data class FormDefinition(
     val fields: List<FormFieldDefinition>,
     val validationRules: List<FormValidationRule>,
     val security: FormSecurityPolicy,
-    val submissionPolicy: FormSubmissionPolicy
+    val submissionPolicy: FormSubmissionPolicy,
+    val relationalRules: List<FormRelationalRule> = emptyList()
 )
 
 /**
@@ -191,7 +213,10 @@ fun FormDefinition.immutableSnapshot(): FormDefinition {
     return copy(
         sections = immutableList(sections.toList()),
         fields = immutableList(frozenFields),
-        validationRules = immutableList(validationRules.map(::freezeRule))
+        validationRules = immutableList(validationRules.map(::freezeRule)),
+        relationalRules = immutableList(relationalRules.map { rule ->
+            rule.copy(expectedValue = freezeValue(rule.expectedValue))
+        })
     )
 }
 
@@ -235,7 +260,8 @@ object FormDefinitionValidator {
             preflightErrors += "INVALID_FIELD_COUNT"
         }
         val totalRuleCount = input.validationRules.size +
-            input.fields.sumOf { it.validationRules.size }
+            input.fields.sumOf { it.validationRules.size } +
+            input.relationalRules.size
         if (totalRuleCount > MAX_RULES) preflightErrors += "TOO_MANY_FORM_RULES"
         fun hasOversizedParameters(rules: List<FormValidationRule>): Boolean =
             rules.any { rule ->
@@ -418,8 +444,11 @@ object FormDefinitionValidator {
         if (hasVisibilityCycle(visibilityDependencies)) errors += "VISIBILITY_DEPENDENCY_CYCLE"
 
         val allRules = definition.validationRules + definition.fields.flatMap { it.validationRules }
-        if (allRules.size > MAX_RULES) errors += "TOO_MANY_FORM_RULES"
-        if (allRules.map { it.ruleId }.distinct().size != allRules.size) {
+        if (allRules.size + definition.relationalRules.size > MAX_RULES) {
+            errors += "TOO_MANY_FORM_RULES"
+        }
+        val allRuleIds = allRules.map { it.ruleId } + definition.relationalRules.map { it.ruleId }
+        if (allRuleIds.distinct().size != allRuleIds.size) {
             errors += "DUPLICATE_VALIDATION_RULE_ID"
         }
         allRules.forEach { rule ->
@@ -446,6 +475,37 @@ object FormDefinitionValidator {
             val targetField = target?.let { id -> definition.fields.firstOrNull { it.fieldId == id } }
             if (target == null || (targetField != null && !isRuleCompatible(targetField.type, rule.code))) {
                 errors += "VALIDATION_RULE_TYPE_MISMATCH"
+            }
+        }
+
+        definition.relationalRules.forEach { rule ->
+            if (!validId(rule.ruleId)) errors += "INVALID_RELATIONAL_RULE_ID"
+            if (!validId(rule.sourceFieldId) || rule.sourceFieldId !in fieldIds) {
+                errors += "UNKNOWN_RELATIONAL_SOURCE_FIELD"
+            }
+            if (!validId(rule.targetFieldId) || rule.targetFieldId !in fieldIds) {
+                errors += "UNKNOWN_RELATIONAL_TARGET_FIELD"
+            }
+            if (rule.sourceFieldId == rule.targetFieldId) errors += "RELATIONAL_FIELDS_MUST_DIFFER"
+            if (!FORM_SESSION_CODE_FORMS.matches(rule.code)) errors += "INVALID_RELATIONAL_RULE_CODE"
+            val source = definition.fields.firstOrNull { it.fieldId == rule.sourceFieldId }
+            val target = definition.fields.firstOrNull { it.fieldId == rule.targetFieldId }
+            when (rule.operator) {
+                FormRelationalOperator.REQUIRED_IF_SET -> {
+                    if (rule.expectedValue != null) errors += "UNEXPECTED_RELATIONAL_EXPECTED_VALUE"
+                }
+                FormRelationalOperator.REQUIRED_IF_EQUALS,
+                FormRelationalOperator.REQUIRED_IF_NOT_EQUALS -> {
+                    if (rule.expectedValue == null || source == null ||
+                        !accepts(source.type, rule.expectedValue)
+                    ) errors += "INVALID_RELATIONAL_EXPECTED_VALUE"
+                }
+                else -> {
+                    if (rule.expectedValue != null) errors += "UNEXPECTED_RELATIONAL_EXPECTED_VALUE"
+                    if (source != null && target != null &&
+                        !areRelationalTypesCompatible(source.type, target.type, rule.operator)
+                    ) errors += "RELATIONAL_FIELD_TYPE_MISMATCH"
+                }
             }
         }
 
@@ -494,6 +554,37 @@ object FormDefinitionValidator {
             type in SELECTION_FIELD_TYPES
         FormValidationCode.DATE_NOT_BEFORE, FormValidationCode.DATE_NOT_AFTER ->
             type == FormFieldType.DATE
+    }
+
+    private fun areRelationalTypesCompatible(
+        left: FormFieldType,
+        right: FormFieldType,
+        operator: FormRelationalOperator
+    ): Boolean {
+        val numeric = setOf(
+            FormFieldType.INTEGER, FormFieldType.DECIMAL, FormFieldType.CURRENCY,
+            FormFieldType.PERCENTAGE, FormFieldType.QUANTITY, FormFieldType.FINANCIAL
+        )
+        val dateLike = setOf(FormFieldType.DATE, FormFieldType.TIME, FormFieldType.DATE_TIME)
+        if (operator == FormRelationalOperator.CONTAINS) {
+            return (left in setOf(FormFieldType.SHORT_TEXT, FormFieldType.LONG_TEXT,
+                FormFieldType.FORMATTED_TEXT, FormFieldType.SEARCH, FormFieldType.NOTE) &&
+                right in setOf(FormFieldType.SHORT_TEXT, FormFieldType.LONG_TEXT,
+                    FormFieldType.FORMATTED_TEXT, FormFieldType.SEARCH, FormFieldType.NOTE)) ||
+                (left in SELECTION_FIELD_TYPES && right in setOf(
+                    FormFieldType.SHORT_TEXT, FormFieldType.FORMATTED_TEXT
+                ))
+        }
+        if (operator in setOf(FormRelationalOperator.LESS_THAN,
+                FormRelationalOperator.LESS_THAN_OR_EQUAL,
+                FormRelationalOperator.GREATER_THAN,
+                FormRelationalOperator.GREATER_THAN_OR_EQUAL)
+        ) {
+            return (left in numeric && right in numeric) ||
+                (left == right && left in dateLike) ||
+                (left == FormFieldType.DURATION && right == FormFieldType.DURATION)
+        }
+        return (left in numeric && right in numeric) || left == right
     }
 
     private fun validRuleParameters(rule: FormValidationRule): Boolean {
