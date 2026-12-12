@@ -64,7 +64,8 @@ object FormValidationEngine {
                 issues += FormSessionIssue(id, "INVALID_SELECTION")
                 invalidValueFields += id
             } else if (value is FormValue.Selection &&
-                field.type == FormFieldType.SINGLE_SELECTION && value.selectedIds.size > 1
+                field.type in setOf(FormFieldType.SINGLE_SELECTION, FormFieldType.EXCLUSIVE_OPTIONS) &&
+                value.selectedIds.size > 1
             ) {
                 issues += FormSessionIssue(id, "INVALID_SELECTION")
                 invalidValueFields += id
