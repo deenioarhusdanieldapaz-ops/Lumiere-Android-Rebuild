@@ -243,6 +243,23 @@ class FormSessionStateMachineTest {
     }
 
     @Test
+    fun revokedInFlightSubmissionCannotBeCancelledBeforeOutcome() {
+        val submitting = accepted(
+            readyToSubmit(initialized()),
+            FormSessionEvent.SubmissionStarted
+        )
+        val denied = accepted(
+            submitting,
+            FormSessionEvent.AccessDenied("AUTHORIZATION_REVOKED")
+        )
+        rejected(
+            denied,
+            FormSessionEvent.Cancel,
+            "CANCELLATION_NOT_ALLOWED"
+        )
+    }
+
+    @Test
     fun submissionFailureIsRecordedAfterAccessIsRevoked() {
         val submitting = accepted(
             readyToSubmit(initialized()),
