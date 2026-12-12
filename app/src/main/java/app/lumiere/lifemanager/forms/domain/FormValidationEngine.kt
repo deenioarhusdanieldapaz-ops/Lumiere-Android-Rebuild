@@ -26,10 +26,17 @@ sealed interface FormValidationSessionResult {
 
 /** Pure validator: no persistence, authorization, action execution, or submitted values in errors. */
 object FormValidationEngine {
-    fun validate(input: FormDefinition, values: Map<String, FormValue?>): FormValidationResult {
+    fun validate(
+        input: FormDefinition,
+        values: Map<String, FormValue?>,
+        sectionId: String? = null
+    ): FormValidationResult {
         val checked = FormDefinitionValidator.validateAndSnapshot(input)
         if (checked is FormDefinitionValidation.Invalid) return FormValidationResult.Rejected(checked.reasons)
         val definition = (checked as FormDefinitionValidation.Valid).snapshot
+        if (sectionId != null && definition.sections.none { it.sectionId == sectionId }) {
+            return FormValidationResult.Rejected(listOf("UNKNOWN_VALIDATION_SECTION"))
+        }
         if (values.size > MAX_VALIDATION_VALUES) {
             return FormValidationResult.Rejected(listOf("TOO_MANY_VALIDATION_VALUES"))
         }
@@ -83,6 +90,7 @@ object FormValidationEngine {
         }
 
         definition.fields.forEach { field ->
+            if (sectionId != null && field.sectionId != sectionId) return@forEach
             if (!isVisible(field.fieldId)) return@forEach
             val value = current[field.fieldId]
             if (field.fieldId in invalidValueFields) return@forEach
@@ -95,6 +103,9 @@ object FormValidationEngine {
         }
 
         definition.relationalRules.forEach { rule ->
+            if (sectionId != null && fields.getValue(rule.targetFieldId).sectionId != sectionId) {
+                return@forEach
+            }
             if (!isVisible(rule.sourceFieldId) || !isVisible(rule.targetFieldId) ||
                 rule.sourceFieldId in invalidValueFields || rule.targetFieldId in invalidValueFields
             ) return@forEach
@@ -140,11 +151,25 @@ object FormValidationEngine {
             return FormValidationSessionResult.Rejected(listOf(started.reason))
         }
         val validating = (started as FormSessionTransition.Accepted).session
-        return when (val result = validate(safeDefinition, validating.values)) {
+        val isMultiStep = validating.mode == FormMode.MULTI_STEP
+        val orderedSections = safeDefinition.sections.sortedBy { it.position }
+        val activeSectionId = if (isMultiStep) {
+            orderedSections.getOrNull(validating.currentSectionIndex)?.sectionId
+        } else null
+        if (isMultiStep && activeSectionId == null) {
+            return FormValidationSessionResult.Rejected(listOf("UNKNOWN_VALIDATION_SECTION"))
+        }
+        val isFinalStep = !isMultiStep || validating.currentSectionIndex == orderedSections.lastIndex
+        return when (val result = validate(safeDefinition, validating.values, activeSectionId)) {
             is FormValidationResult.Rejected -> FormValidationSessionResult.Rejected(result.reasons)
             is FormValidationResult.Completed -> {
                 val finished = FormSessionStateMachine.transition(
-                    validating, FormSessionEvent.ValidationFinished(result.issues)
+                    validating,
+                    FormSessionEvent.ValidationFinished(
+                        issues = result.issues,
+                        validatedSectionIndex = if (isMultiStep) validating.currentSectionIndex else null,
+                        isFinalStep = isFinalStep
+                    )
                 )
                 when (finished) {
                     is FormSessionTransition.Accepted ->
