@@ -489,6 +489,40 @@ class DatabaseBackupManagerInstrumentedTest {
             }
         }
 
+
+    @Test
+    fun versionNineBackupRestoresThroughMigrationToVersionTen() = runBlocking {
+        val actionId = "backup-v9-migration-${java.util.UUID.randomUUID()}"
+        val legacyFile = temporaryFile("legacy-v9-backup")
+
+        try {
+            LegacyDatabaseSchemaV9.create(legacyFile, actionId)
+            backupManager.validateBackup(legacyFile)
+            backupManager.restoreBackup(legacyFile)
+
+            val restored = lifecycleManager.withOperation { session ->
+                val version = session.database.openHelper.writableDatabase.version
+                val state = session.database.actionStateDao().get(actionId)?.state
+                val hasDraftTable = session.database.openHelper.writableDatabase.query(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'form_drafts'"
+                ).use { it.moveToFirst() }
+                Triple(version, state, hasDraftTable)
+            }
+
+            assertEquals(10, restored.first)
+            assertEquals("LEGACY_STATE", restored.second)
+            assertTrue("A tabela form_drafts não foi criada pela migração.", restored.third)
+        } finally {
+            lifecycleManager.withOperation { session ->
+                session.database.openHelper.writableDatabase.execSQL(
+                    "DELETE FROM action_states WHERE actionId = ?",
+                    arrayOf(actionId)
+                )
+            }
+            legacyFile.delete()
+        }
+    }
+
     private suspend fun assertBackupRejected(file: File) {
         var rejected = false
 

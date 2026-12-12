@@ -25,6 +25,8 @@ import app.lumiere.lifemanager.actions.ActionAuditEventEntity
 import app.lumiere.lifemanager.security.KeyRotationEntity
 import app.lumiere.lifemanager.security.SecurityKeyDao
 import app.lumiere.lifemanager.security.SecurityKeyEntity
+import app.lumiere.lifemanager.forms.data.FormDraftDao
+import app.lumiere.lifemanager.forms.data.FormDraftEntity
 
 @Database(
     entities = [
@@ -36,9 +38,10 @@ import app.lumiere.lifemanager.security.SecurityKeyEntity
         ExecutionAttemptEntity::class,
         ActionAuditEventEntity::class,
         NotificationPreferencesEntity::class,
-        NotificationScheduleEntity::class
+        NotificationScheduleEntity::class,
+        FormDraftEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 @TypeConverters(NotificationRoomConverters::class)
@@ -52,6 +55,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun actionAuditEventDao(): ActionAuditEventDao
     abstract fun notificationPreferencesDao(): NotificationPreferencesDao
     abstract fun notificationScheduleDao(): NotificationScheduleDao
+    abstract fun formDraftDao(): FormDraftDao
 
     companion object {
         internal val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -296,6 +300,36 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `form_drafts` (
+                        `draftId` TEXT NOT NULL,
+                        `moduleId` TEXT NOT NULL,
+                        `formId` TEXT NOT NULL,
+                        `schemaVersion` INTEGER NOT NULL,
+                        `mode` TEXT NOT NULL,
+                        `privacyLevel` TEXT NOT NULL,
+                        `keyId` TEXT NOT NULL,
+                        `payloadFormatVersion` INTEGER NOT NULL,
+                        `nonce` BLOB NOT NULL,
+                        `ciphertext` BLOB NOT NULL,
+                        `createdAtEpochMillis` INTEGER NOT NULL,
+                        `updatedAtEpochMillis` INTEGER NOT NULL,
+                        `expiresAtEpochMillis` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        PRIMARY KEY(`draftId`)
+                    )"""
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_form_drafts_moduleId_status_updatedAtEpochMillis` ON `form_drafts` (`moduleId`, `status`, `updatedAtEpochMillis`)"
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_form_drafts_expiresAtEpochMillis_status` ON `form_drafts` (`expiresAtEpochMillis`, `status`)"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -333,7 +367,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
-                    MIGRATION_8_9
+                    MIGRATION_8_9,
+                    MIGRATION_9_10
                 )
                 .addCallback(INITIAL_DATA_CALLBACK)
                 .build()

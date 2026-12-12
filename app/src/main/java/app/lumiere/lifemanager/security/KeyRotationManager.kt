@@ -29,7 +29,7 @@ class KeyRotationManager(
             }
 
             val version = activeDao.getLatestCompletedTargetVersion() ?: 1
-            val masterKey = requireMasterKey(version)
+            val masterKey = requireOrProvisionInitialMasterKey(version, activeDao)
             val generated = KeyEnvelope.create(masterKey, version)
             val now = clock()
             val envelope = generated.envelope
@@ -49,6 +49,32 @@ class KeyRotationManager(
                 expectedCurrentVersion = version
             )
             generated
+            }
+        }
+
+    suspend fun getDataKey(keyId: String, purpose: String): GeneratedDataKey =
+        operationMutex.withLock {
+            withActiveDao { activeDao ->
+                require(keyId.isNotBlank() && keyId.length <= 128)
+                require(purpose.isNotBlank() && purpose.length <= 64)
+                val stored = activeDao.getSecurityKey(keyId)
+                    ?: throw IllegalArgumentException("O envelope da chave não existe.")
+                check(stored.purpose == purpose && stored.status == "ACTIVE") {
+                    "O envelope não está disponível para esta finalidade."
+                }
+                val masterKey = requireMasterKey(stored.wrappingKeyVersion)
+                val envelope = WrappedKeyEnvelope(
+                    formatVersion = stored.formatVersion,
+                    keyId = stored.keyId,
+                    wrappingKeyVersion = stored.wrappingKeyVersion,
+                    nonce = stored.nonce,
+                    encryptedKey = stored.encryptedKey
+                )
+                GeneratedDataKey(
+                    keyId = stored.keyId,
+                    key = KeyEnvelope.unwrap(envelope, masterKey),
+                    envelope = envelope
+                )
             }
         }
 
@@ -236,6 +262,20 @@ class KeyRotationManager(
         return manager.withOperation { session ->
             block(session.database.securityKeyDao())
         }
+    }
+
+    private suspend fun requireOrProvisionInitialMasterKey(
+        version: Int,
+        activeDao: SecurityKeyDao
+    ) = keyManagement.getExistingMasterKey(version) ?: run {
+        check(
+            version == 1 &&
+                activeDao.countAllSecurityKeys() == 0 &&
+                activeDao.countAllRotations() == 0
+        ) {
+            "A chave mestra está ausente e existem envelopes ou rotações anteriores. Operação bloqueada."
+        }
+        keyManagement.createMasterKey(version)
     }
 
     private fun requireMasterKey(version: Int) =

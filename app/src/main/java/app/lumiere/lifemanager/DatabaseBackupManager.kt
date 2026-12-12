@@ -291,9 +291,9 @@ class DatabaseBackupManager(
                 if (cursor.moveToFirst()) cursor.getInt(0) else -1
             }
 
-            if (version != DATABASE_VERSION) {
+            if (version !in SUPPORTED_DATABASE_VERSIONS) {
                 throw IOException(
-                    "Versão incompatível. Esperada: $DATABASE_VERSION; encontrada: $version."
+                    "Versão incompatível. Suportadas: ${SUPPORTED_DATABASE_VERSIONS.sorted()}; encontrada: $version."
                 )
             }
         }
@@ -334,6 +334,6 @@ class DatabaseBackupManager(
     }
 
     companion object {
-        private const val DATABASE_VERSION = 9
+        private val SUPPORTED_DATABASE_VERSIONS = setOf(9, 10)
     }
 }

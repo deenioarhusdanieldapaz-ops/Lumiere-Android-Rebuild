@@ -1,0 +1,230 @@
+package app.lumiere.lifemanager.forms.data
+
+import app.lumiere.lifemanager.DatabaseLifecycleManager
+import app.lumiere.lifemanager.forms.domain.FormMode
+import app.lumiere.lifemanager.forms.domain.FormPrivacyLevel
+import app.lumiere.lifemanager.security.CryptoEngine
+import app.lumiere.lifemanager.security.EncryptedPayload
+import app.lumiere.lifemanager.security.KeyRotationManager
+import java.nio.charset.StandardCharsets
+import java.util.UUID
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+sealed interface FormDraftLoadResult {
+    data class Available(
+        val entity: FormDraftEntity,
+        val payload: FormDraftPayload
+    ) : FormDraftLoadResult
+    data object NotFound : FormDraftLoadResult
+    data object Expired : FormDraftLoadResult
+    data object Submitted : FormDraftLoadResult
+    data object SchemaUnavailable : FormDraftLoadResult
+}
+
+class FormDraftRepository(
+    private val lifecycleManager: DatabaseLifecycleManager,
+    private val keyRotationManager: KeyRotationManager,
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val defaultLifetimeMillis: Long = DEFAULT_LIFETIME_MILLIS
+) {
+    private val writeMutex = Mutex()
+
+    init {
+        require(defaultLifetimeMillis in MIN_LIFETIME_MILLIS..MAX_LIFETIME_MILLIS)
+    }
+
+    suspend fun saveDraft(
+        draftId: String = UUID.randomUUID().toString(),
+        moduleId: String,
+        formId: String,
+        schemaVersion: Int,
+        mode: FormMode,
+        privacyLevel: FormPrivacyLevel,
+        payload: FormDraftPayload,
+        expiresAtEpochMillis: Long = clock() + defaultLifetimeMillis
+    ): FormDraftEntity = writeMutex.withLock {
+        requireValidIdentifier(draftId)
+        requireValidIdentifier(moduleId)
+        requireValidIdentifier(formId)
+        require(schemaVersion >= 1)
+        val now = clock()
+        require(
+            expiresAtEpochMillis > now &&
+                expiresAtEpochMillis <= now + MAX_LIFETIME_MILLIS
+        ) { "Prazo de validade do rascunho inválido." }
+
+        val existing = lifecycleManager.withOperation {
+            it.database.formDraftDao().findById(draftId)
+        }
+        if (existing != null && existing.status == STATUS_ACTIVE &&
+            existing.expiresAtEpochMillis <= now
+        ) {
+            lifecycleManager.withOperation {
+                it.database.formDraftDao().expireDue(now)
+            }
+            throw IllegalStateException("O rascunho expirou e não pode ser substituído.")
+        }
+        require(existing == null || existing.status == STATUS_ACTIVE) {
+            "O rascunho não está disponível para atualização."
+        }
+        if (existing != null) {
+            require(existing.moduleId == moduleId && existing.formId == formId) {
+                "A identidade do rascunho não pode ser alterada."
+            }
+        }
+
+        val key = if (existing == null) {
+            keyRotationManager.createDataKey(KEY_PURPOSE)
+        } else {
+            keyRotationManager.getDataKey(existing.keyId, KEY_PURPOSE)
+        }
+        val payloadBytes = FormDraftPayloadCodec.encode(payload)
+        val payloadFormatVersion = FormDraftPayloadCodec.FORMAT_VERSION
+        val context = authenticatedContext(
+            draftId, moduleId, formId, schemaVersion, payloadFormatVersion, privacyLevel.name
+        )
+        val encrypted = CryptoEngine.encrypt(
+            plainText = payloadBytes,
+            dataKey = key.key,
+            keyId = key.keyId,
+            authenticatedContext = context
+        )
+        val entity = FormDraftEntity(
+            draftId = draftId,
+            moduleId = moduleId,
+            formId = formId,
+            schemaVersion = schemaVersion,
+            mode = mode.name,
+            privacyLevel = privacyLevel.name,
+            keyId = key.keyId,
+            payloadFormatVersion = payloadFormatVersion,
+            nonce = encrypted.nonce,
+            ciphertext = encrypted.ciphertext,
+            createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
+            updatedAtEpochMillis = now,
+            expiresAtEpochMillis = expiresAtEpochMillis,
+            status = STATUS_ACTIVE
+        )
+        lifecycleManager.withOperation {
+            it.database.formDraftDao().save(entity)
+        }
+        entity
+    }
+
+    suspend fun loadDraft(
+        draftId: String,
+        expectedSchemaVersion: Int? = null
+    ): FormDraftLoadResult {
+        requireValidIdentifier(draftId)
+        val entity = lifecycleManager.withOperation {
+            it.database.formDraftDao().findById(draftId)
+        } ?: return FormDraftLoadResult.NotFound
+
+        if (entity.status == STATUS_SUBMITTED) return FormDraftLoadResult.Submitted
+        if (entity.status == STATUS_EXPIRED || entity.expiresAtEpochMillis <= clock()) {
+            lifecycleManager.withOperation {
+                it.database.formDraftDao().expireDue(clock())
+            }
+            return FormDraftLoadResult.Expired
+        }
+        if (entity.status != STATUS_ACTIVE) return FormDraftLoadResult.SchemaUnavailable
+        if (expectedSchemaVersion != null && expectedSchemaVersion != entity.schemaVersion) {
+            return FormDraftLoadResult.SchemaUnavailable
+        }
+        if (entity.payloadFormatVersion != FormDraftPayloadCodec.FORMAT_VERSION) {
+            return FormDraftLoadResult.SchemaUnavailable
+        }
+
+        val key = keyRotationManager.getDataKey(entity.keyId, KEY_PURPOSE)
+        val decrypted = CryptoEngine.decrypt(
+            payload = EncryptedPayload(
+                formatVersion = CryptoEngine.FORMAT_VERSION,
+                keyId = entity.keyId,
+                nonce = entity.nonce,
+                ciphertext = entity.ciphertext
+            ),
+            dataKey = key.key,
+            expectedKeyId = entity.keyId,
+            authenticatedContext = authenticatedContext(
+                entity.draftId,
+                entity.moduleId,
+                entity.formId,
+                entity.schemaVersion,
+                entity.payloadFormatVersion,
+                entity.privacyLevel
+            )
+        )
+        return FormDraftLoadResult.Available(
+            entity,
+            FormDraftPayloadCodec.decode(decrypted)
+        )
+    }
+
+    suspend fun listDrafts(moduleId: String, limit: Int = 100): List<FormDraftEntity> {
+        requireValidIdentifier(moduleId)
+        require(limit in 1..500)
+        expireDueDrafts()
+        return lifecycleManager.withOperation {
+            it.database.formDraftDao().listForModule(moduleId, limit)
+        }
+    }
+
+    suspend fun expireDueDrafts(): Int {
+        val now = clock()
+        return lifecycleManager.withOperation {
+            it.database.formDraftDao().expireDue(now)
+        }
+    }
+
+    suspend fun markSubmittedAfterPersistenceConfirmed(
+        draftId: String,
+        persistenceConfirmed: Boolean
+    ): Boolean {
+        require(persistenceConfirmed) {
+            "O módulo proprietário tem de confirmar a persistência antes de concluir o rascunho."
+        }
+        requireValidIdentifier(draftId)
+        return lifecycleManager.withOperation {
+            it.database.formDraftDao().markSubmitted(draftId, clock()) == 1
+        }
+    }
+
+    suspend fun discardExplicitly(draftId: String): Boolean {
+        requireValidIdentifier(draftId)
+        return lifecycleManager.withOperation {
+            it.database.formDraftDao().deleteExplicitly(draftId) == 1
+        }
+    }
+
+    private fun authenticatedContext(
+        draftId: String,
+        moduleId: String,
+        formId: String,
+        schemaVersion: Int,
+        payloadFormatVersion: Int,
+        privacyLevel: String
+    ): ByteArray = listOf(
+        "lumiere:form-draft:v1",
+        draftId,
+        moduleId,
+        formId,
+        schemaVersion.toString(),
+        payloadFormatVersion.toString(),
+        privacyLevel
+    ).joinToString("|").toByteArray(StandardCharsets.UTF_8)
+
+    private fun requireValidIdentifier(value: String) {
+        require(value.length in 1..128 && value.matches(Regex("[A-Za-z0-9_.:-]+")))
+    }
+
+    companion object {
+        const val KEY_PURPOSE = "form_drafts"
+        private const val STATUS_ACTIVE = "ACTIVE"
+        private const val STATUS_EXPIRED = "EXPIRED"
+        private const val STATUS_SUBMITTED = "SUBMITTED"
+        private const val DEFAULT_LIFETIME_MILLIS = 30L * 24 * 60 * 60 * 1000
+        private const val MIN_LIFETIME_MILLIS = 60_000L
+        private const val MAX_LIFETIME_MILLIS = 365L * 24 * 60 * 60 * 1000
+    }
+}

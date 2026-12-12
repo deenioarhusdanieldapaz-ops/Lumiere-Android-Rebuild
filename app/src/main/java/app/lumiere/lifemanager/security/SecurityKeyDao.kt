@@ -19,6 +19,12 @@ abstract class SecurityKeyDao {
     @Query("SELECT * FROM security_keys WHERE keyId = :keyId LIMIT 1")
     abstract suspend fun getSecurityKey(keyId: String): SecurityKeyEntity?
 
+    @Query("SELECT COUNT(*) FROM security_keys")
+    abstract suspend fun countAllSecurityKeys(): Int
+
+    @Query("SELECT COUNT(*) FROM key_rotations")
+    abstract suspend fun countAllRotations(): Int
+
     @Query("""
         SELECT * FROM security_keys
         WHERE wrappingKeyVersion = :version

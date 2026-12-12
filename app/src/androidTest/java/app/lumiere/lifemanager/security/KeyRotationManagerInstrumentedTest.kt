@@ -300,4 +300,43 @@ class KeyRotationManagerInstrumentedTest {
         )
     }
 
+
+    @Test
+    fun dataKeyCanBeRecoveredByIdentifierAndPurposeAfterRotation(): Unit = runBlocking {
+        val generated = manager.createDataKey("FORM_DRAFTS_TEST")
+        val originalBytes = generated.key.encoded.copyOf()
+        val rotation = manager.startRotation(2)
+        manager.resumeRotation(rotation.operationId)
+
+        val recovered = manager.getDataKey(generated.keyId, "FORM_DRAFTS_TEST")
+        assertArrayEquals(originalBytes, recovered.key.encoded)
+        assertEquals(generated.keyId, recovered.keyId)
+
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                manager.getDataKey(generated.keyId, "OTHER_PURPOSE")
+            }
+        }
+    }
+
+    @Test
+    fun missingInitialMasterKeyIsProvisionedOnlyForEmptyKeyHistory(): Unit = runBlocking {
+        val isolatedAlias = "$aliasPrefix.first-use"
+        val isolatedManagement = KeyManagement(isolatedAlias)
+        val isolatedManager = KeyRotationManager(dao, isolatedManagement)
+
+        val first = isolatedManager.createDataKey("FORM_DRAFTS_TEST")
+        assertTrue(isolatedManagement.hasMasterKey(1))
+        assertEquals("FORM_DRAFTS_TEST", dao.getSecurityKey(first.keyId)?.purpose)
+
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        store.deleteEntry("$isolatedAlias.v1")
+
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                isolatedManager.createDataKey("FORM_DRAFTS_TEST")
+            }
+        }
+    }
+
 }

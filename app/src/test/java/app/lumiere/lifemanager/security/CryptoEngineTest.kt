@@ -248,4 +248,42 @@ class CryptoEngineTest {
         }
     }
 
+
+    @Test
+    fun authenticatedContextBindsCiphertextToDraftIdentityAndVersion() {
+        val key = newKey()
+        val encrypted = CryptoEngine.encrypt(
+            "draft payload".toByteArray(),
+            key,
+            "draft-key",
+            "draft-1|module-a|form-a|1".toByteArray()
+        )
+
+        assertArrayEquals(
+            "draft payload".toByteArray(),
+            CryptoEngine.decrypt(
+                encrypted,
+                key,
+                "draft-key",
+                "draft-1|module-a|form-a|1".toByteArray()
+            )
+        )
+        assertThrows(AEADBadTagException::class.java) {
+            CryptoEngine.decrypt(
+                encrypted,
+                key,
+                "draft-key",
+                "draft-2|module-a|form-a|1".toByteArray()
+            )
+        }
+        assertThrows(AEADBadTagException::class.java) {
+            CryptoEngine.decrypt(
+                encrypted,
+                key,
+                "draft-key",
+                "draft-1|module-a|form-a|2".toByteArray()
+            )
+        }
+    }
+
 }

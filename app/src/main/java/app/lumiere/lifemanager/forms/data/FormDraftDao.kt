@@ -1,0 +1,40 @@
+package app.lumiere.lifemanager.forms.data
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+
+@Dao
+interface FormDraftDao {
+    @Query("SELECT * FROM form_drafts WHERE draftId = :draftId LIMIT 1")
+    suspend fun findById(draftId: String): FormDraftEntity?
+
+    @Query("""
+        SELECT * FROM form_drafts
+        WHERE moduleId = :moduleId AND status IN ('ACTIVE', 'EXPIRED')
+        ORDER BY updatedAtEpochMillis DESC
+        LIMIT :limit
+    """)
+    suspend fun listForModule(moduleId: String, limit: Int): List<FormDraftEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun save(entity: FormDraftEntity)
+
+    @Query("""
+        UPDATE form_drafts
+        SET status = 'EXPIRED', updatedAtEpochMillis = :nowEpochMillis
+        WHERE status = 'ACTIVE' AND expiresAtEpochMillis <= :nowEpochMillis
+    """)
+    suspend fun expireDue(nowEpochMillis: Long): Int
+
+    @Query("""
+        UPDATE form_drafts
+        SET status = 'SUBMITTED', updatedAtEpochMillis = :nowEpochMillis
+        WHERE draftId = :draftId AND status = 'ACTIVE'
+    """)
+    suspend fun markSubmitted(draftId: String, nowEpochMillis: Long): Int
+
+    @Query("DELETE FROM form_drafts WHERE draftId = :draftId")
+    suspend fun deleteExplicitly(draftId: String): Int
+}
