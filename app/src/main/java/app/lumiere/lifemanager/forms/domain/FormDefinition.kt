@@ -271,6 +271,23 @@ object FormDefinitionValidator {
         if (hasOversizedParameters(input.validationRules) ||
             input.fields.any { hasOversizedParameters(it.validationRules) }
         ) preflightErrors += "VALIDATION_PARAMETER_LIMIT_EXCEEDED"
+        fun oversizedRelationalValue(value: FormValue?): Boolean = when (value) {
+            is FormValue.Text -> value.value.codePointCount(0, value.value.length) > MAX_INITIAL_TEXT_LENGTH
+            is FormValue.Decimal -> value.exactValue.length > MAX_DECIMAL_LENGTH
+            is FormValue.DateValue -> value.isoDate.length > 64
+            is FormValue.TimeValue -> value.isoTime.length > 64
+            is FormValue.DateTimeValue -> value.isoDateTime.length > 64
+            is FormValue.DateTimeIntervalValue -> value.start.length > 64 || value.end.length > 64
+            is FormValue.Selection -> value.selectedIds.size > MAX_OPTIONS ||
+                value.selectedIds.any { !FORM_STABLE_ID.matches(it) } ||
+                value.selectedIds.distinct().size != value.selectedIds.size
+            is FormValue.Reference -> value.referenceId.length > 256 ||
+                !FORM_STABLE_ID.matches(value.providerId) || !FORM_STABLE_ID.matches(value.referenceType)
+            else -> false
+        }
+        if (input.relationalRules.any { oversizedRelationalValue(it.expectedValue) }) {
+            preflightErrors += "RELATIONAL_EXPECTED_VALUE_LIMIT_EXCEEDED"
+        }
         input.fields.forEach { field ->
             if (field.validationRules.size > MAX_RULES ||
                 field.permissions.size > MAX_OPTIONS ||
