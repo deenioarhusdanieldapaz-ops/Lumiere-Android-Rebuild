@@ -239,7 +239,8 @@ class FormSessionStateMachineTest {
             session,
             FormSessionEvent.FieldValueChanged("field_0", FormValue.Text("Guardado"))
         )
-        val next = accepted(changed, FormSessionEvent.SectionSelected(2))
+        val firstNext = accepted(changed, FormSessionEvent.SectionSelected(1))
+        val next = accepted(firstNext, FormSessionEvent.SectionSelected(2))
         assertEquals(2, next.currentSectionIndex)
         assertEquals(FormValue.Text("Guardado"), next.values["field_0"])
         rejected(
