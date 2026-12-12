@@ -180,3 +180,16 @@ Esta secção atualiza e prevalece sobre as descrições anteriores que indicava
 - A aprovação visual do utilizador após instalar esta atualização continua pendente. Só depois dessa confirmação se deve fechar o relatório final e entregar a revisão ao Arquiteto Técnico.
 
 A atualização não altera Room, entidades, migrações, dependências, identidade da aplicação, mecanismos de segurança, scripts protegidos ou controlos biométricos/backup. A branch main não foi alterada; não foi aberto PR, não houve merge nem publicação. Não foi executado Gradle localmente nem manipulada a seleção do índice Git.
+
+
+## Remoção da integração visual temporária — 2026-12-12
+
+Esta atualização prevalece sobre as secções anteriores que descreviam a integração temporária do hub na MainActivity como ativa.
+
+- A integração do `UniversalCardHub` na `MainActivity` foi utilizada exclusivamente para avaliação visual e funcional da Área 1. Não representa a localização definitiva do sistema de cartões.
+- Após a avaliação, a chamada ao `UniversalCardHub`, a criação do feed vazio e os imports associados aos cartões foram removidos da `MainActivity`.
+- A `MainActivity` foi restaurada ao conteúdo anterior à integração visual temporária, preservando os controlos e fluxos existentes de teste biométrico e backup.
+- A fundação reutilizável permanece no projeto: contratos, nove variantes, validações, componente `UniversalCardHub`, testes e navegação tipada. O ficheiro de dados fictícios `CardDemoData.kt` continua eliminado.
+- A integração futura do hub e dos feeds reais deverá ocorrer apenas nos contextos apropriados, quando os módulos proprietários e a navegação definitiva existirem e estiverem autorizados.
+- A remoção foi efetuada na branch `fase4-bloco1-cartao-universal`, sem alterar `main`, sem PR/merge, sem publicação, sem manipulação do índice Git e sem execução local de Gradle.
+- A remoção ainda requer validação CI correspondente ao novo commit. A aprovação arquitetural final da Área 1 permanece sob responsabilidade do Arquiteto Técnico.
