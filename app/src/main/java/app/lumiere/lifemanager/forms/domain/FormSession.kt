@@ -225,30 +225,30 @@ object FormSessionStateMachine {
                     if (event.issues.size > MAX_SESSION_ISSUES) {
                         reject("TOO_MANY_VALIDATION_ISSUES")
                     } else {
-                    val issueSnapshot = ArrayList(event.issues)
-                    val duplicateIssues = issueSnapshot
-                        .map { it.fieldId to it.code }
-                        .distinct()
-                        .size != issueSnapshot.size
-                    if (duplicateIssues || issueSnapshot.any {
-                            (it.fieldId != null && it.fieldId !in session.values) ||
-                                !FORM_SESSION_CODE.matches(it.code)
-                        }
-                    ) {
-                        reject("INVALID_VALIDATION_ISSUES")
-                    } else {
-                        val issues = Collections.unmodifiableList(issueSnapshot)
-                        accept(
-                            session.changed(
-                                status = if (issues.isEmpty()) {
-                                    FormSessionStatus.READY_TO_SUBMIT
-                                } else {
-                                    FormSessionStatus.VALIDATION_FAILED
-                                },
-                                issues = issues
+                        val issueSnapshot = ArrayList(event.issues)
+                        val duplicateIssues = issueSnapshot
+                            .map { it.fieldId to it.code }
+                            .distinct()
+                            .size != issueSnapshot.size
+                        if (duplicateIssues || issueSnapshot.any {
+                                (it.fieldId != null && it.fieldId !in session.values) ||
+                                    !FORM_SESSION_CODE.matches(it.code)
+                            }
+                        ) {
+                            reject("INVALID_VALIDATION_ISSUES")
+                        } else {
+                            val issues = Collections.unmodifiableList(issueSnapshot)
+                            accept(
+                                session.changed(
+                                    status = if (issues.isEmpty()) {
+                                        FormSessionStatus.READY_TO_SUBMIT
+                                    } else {
+                                        FormSessionStatus.VALIDATION_FAILED
+                                    },
+                                    issues = issues
+                                )
                             )
-                        )
-                    }
+                        }
                     }
                 }
             }
