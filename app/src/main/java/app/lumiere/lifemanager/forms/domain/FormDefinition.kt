@@ -517,9 +517,21 @@ object FormDefinitionValidator {
                 }
                 FormRelationalOperator.REQUIRED_IF_EQUALS,
                 FormRelationalOperator.REQUIRED_IF_NOT_EQUALS -> {
-                    if (rule.expectedValue == null || source == null ||
-                        !accepts(source.type, rule.expectedValue)
-                    ) errors += "INVALID_RELATIONAL_EXPECTED_VALUE"
+                    val expected = rule.expectedValue
+                    if (expected == null || source == null ||
+                        !accepts(source.type, expected) || isEmptyRuleValue(expected)
+                    ) {
+                        errors += "INVALID_RELATIONAL_EXPECTED_VALUE"
+                    } else if (expected is FormValue.Selection &&
+                        source.type != FormFieldType.TAGS &&
+                        (expected.selectedIds.any { id -> source.formatting.options.none { it.optionId == id } } ||
+                            (source.type in setOf(
+                                FormFieldType.SINGLE_SELECTION,
+                                FormFieldType.EXCLUSIVE_OPTIONS
+                            ) && expected.selectedIds.size > 1))
+                    ) {
+                        errors += "INVALID_RELATIONAL_EXPECTED_VALUE"
+                    }
                 }
                 else -> {
                     if (rule.expectedValue != null) errors += "UNEXPECTED_RELATIONAL_EXPECTED_VALUE"
@@ -575,6 +587,13 @@ object FormDefinitionValidator {
             type in SELECTION_FIELD_TYPES
         FormValidationCode.DATE_NOT_BEFORE, FormValidationCode.DATE_NOT_AFTER ->
             type == FormFieldType.DATE
+    }
+
+    private fun isEmptyRuleValue(value: FormValue): Boolean = when (value) {
+        is FormValue.Text -> value.value.isBlank()
+        is FormValue.Selection -> value.selectedIds.isEmpty()
+        is FormValue.Reference -> value.referenceId.isBlank()
+        else -> false
     }
 
     private fun areRelationalTypesCompatible(
