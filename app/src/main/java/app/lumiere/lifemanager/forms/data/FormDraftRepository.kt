@@ -81,8 +81,17 @@ class FormDraftRepository(
         }
         val payloadBytes = FormDraftPayloadCodec.encode(payload)
         val payloadFormatVersion = FormDraftPayloadCodec.FORMAT_VERSION
+        val createdAt = existing?.createdAtEpochMillis ?: now
         val context = authenticatedContext(
-            draftId, moduleId, formId, schemaVersion, payloadFormatVersion, privacyLevel.name
+            draftId,
+            moduleId,
+            formId,
+            schemaVersion,
+            payloadFormatVersion,
+            privacyLevel.name,
+            mode.name,
+            createdAt,
+            expiresAtEpochMillis
         )
         val encrypted = CryptoEngine.encrypt(
             plainText = payloadBytes,
@@ -101,7 +110,7 @@ class FormDraftRepository(
             payloadFormatVersion = payloadFormatVersion,
             nonce = encrypted.nonce,
             ciphertext = encrypted.ciphertext,
-            createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
+            createdAtEpochMillis = createdAt,
             updatedAtEpochMillis = now,
             expiresAtEpochMillis = expiresAtEpochMillis,
             status = STATUS_ACTIVE
@@ -132,7 +141,10 @@ class FormDraftRepository(
         if (expectedSchemaVersion != null && expectedSchemaVersion != entity.schemaVersion) {
             return FormDraftLoadResult.SchemaUnavailable
         }
-        if (entity.payloadFormatVersion != FormDraftPayloadCodec.FORMAT_VERSION) {
+        if (entity.payloadFormatVersion != FormDraftPayloadCodec.FORMAT_VERSION ||
+            runCatching { FormMode.valueOf(entity.mode) }.isFailure ||
+            runCatching { FormPrivacyLevel.valueOf(entity.privacyLevel) }.isFailure
+        ) {
             return FormDraftLoadResult.SchemaUnavailable
         }
 
@@ -152,7 +164,10 @@ class FormDraftRepository(
                 entity.formId,
                 entity.schemaVersion,
                 entity.payloadFormatVersion,
-                entity.privacyLevel
+                entity.privacyLevel,
+                entity.mode,
+                entity.createdAtEpochMillis,
+                entity.expiresAtEpochMillis
             )
         )
         return FormDraftLoadResult.Available(
@@ -203,7 +218,10 @@ class FormDraftRepository(
         formId: String,
         schemaVersion: Int,
         payloadFormatVersion: Int,
-        privacyLevel: String
+        privacyLevel: String,
+        mode: String,
+        createdAtEpochMillis: Long,
+        expiresAtEpochMillis: Long
     ): ByteArray = listOf(
         "lumiere:form-draft:v1",
         draftId,
@@ -211,7 +229,10 @@ class FormDraftRepository(
         formId,
         schemaVersion.toString(),
         payloadFormatVersion.toString(),
-        privacyLevel
+        privacyLevel,
+        mode,
+        createdAtEpochMillis.toString(),
+        expiresAtEpochMillis.toString()
     ).joinToString("|").toByteArray(StandardCharsets.UTF_8)
 
     private fun requireValidIdentifier(value: String) {

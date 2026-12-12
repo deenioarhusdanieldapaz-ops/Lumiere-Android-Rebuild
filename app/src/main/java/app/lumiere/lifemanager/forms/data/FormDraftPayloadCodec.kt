@@ -29,6 +29,8 @@ object FormDraftPayloadCodec {
         }
         require(payload.values.size <= MAX_FIELDS)
         require(payload.unknownFieldValues.size <= MAX_FIELDS)
+        require((payload.values.keys + payload.unknownFieldValues.keys).toSet().size <= MAX_FIELDS)
+        require(payload.validatedSectionIndexes.size <= 64)
         val root = JSONObject()
             .put("formatVersion", FORMAT_VERSION)
             .put("currentSectionIndex", payload.currentSectionIndex)
