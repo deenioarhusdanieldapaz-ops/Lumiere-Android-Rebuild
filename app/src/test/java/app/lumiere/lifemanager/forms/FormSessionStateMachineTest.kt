@@ -293,7 +293,6 @@ class FormSessionStateMachineTest {
         val invalid = definition().copy(fields = emptyList())
         assertTrue(FormSessionStateMachine.create(invalid) is FormSessionCreation.Rejected)
     }
-    }
 
     @Test
     fun oversizedValidationIssueListIsRejectedBeforeSnapshotting() {
