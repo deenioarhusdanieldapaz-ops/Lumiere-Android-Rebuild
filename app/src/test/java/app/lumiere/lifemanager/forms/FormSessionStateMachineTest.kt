@@ -204,6 +204,20 @@ class FormSessionStateMachineTest {
     }
 
     @Test
+    fun accessCanBeDeniedWhileSubmissionIsInFlight() {
+        val submitting = accepted(
+            readyToSubmit(initialized()),
+            FormSessionEvent.SubmissionStarted
+        )
+        val denied = accepted(
+            submitting,
+            FormSessionEvent.AccessDenied("AUTHORIZATION_REVOKED")
+        )
+        assertEquals(FormSessionStatus.ACCESS_DENIED, denied.status)
+        assertEquals("AUTHORIZATION_REVOKED", denied.failureCode)
+    }
+
+    @Test
     fun multiStepNavigationUsesDeclaredSectionBoundsAndPreservesValues() {
         val sections = listOf(
             FormSectionDefinition("one", "Um", 0),
@@ -232,6 +246,11 @@ class FormSessionStateMachineTest {
             next,
             FormSessionEvent.SectionSelected(3),
             "SECTION_INDEX_OUT_OF_RANGE"
+        )
+        rejected(
+            changed,
+            FormSessionEvent.SectionSelected(2),
+            "SECTION_FORWARD_SKIP_NOT_ALLOWED"
         )
     }
 
@@ -273,7 +292,21 @@ class FormSessionStateMachineTest {
         val invalid = definition().copy(fields = emptyList())
         assertTrue(FormSessionStateMachine.create(invalid) is FormSessionCreation.Rejected)
     }
-} 
+    }
+
+    @Test
+    fun oversizedValidationIssueListIsRejectedBeforeSnapshotting() {
+        val validating = accepted(initialized(), FormSessionEvent.ValidationStarted)
+        val tooMany = List(513) { index ->
+            FormSessionIssue("name", "ISSUE_$index")
+        }
+        rejected(
+            validating,
+            FormSessionEvent.ValidationFinished(tooMany),
+            "TOO_MANY_VALIDATION_ISSUES"
+        )
+    }
+
     @Test
     fun duplicateValidationIssuesAreRejected() {
         val validating = accepted(initialized(), FormSessionEvent.ValidationStarted)
@@ -284,4 +317,4 @@ class FormSessionStateMachineTest {
             "INVALID_VALIDATION_ISSUES"
         )
     }
-
+}
