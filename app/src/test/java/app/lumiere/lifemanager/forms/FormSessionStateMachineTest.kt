@@ -12,6 +12,8 @@ import app.lumiere.lifemanager.forms.domain.FormSessionEvent
 import app.lumiere.lifemanager.forms.domain.FormSessionIssue
 import app.lumiere.lifemanager.forms.domain.FormSessionStateMachine
 import app.lumiere.lifemanager.forms.domain.FormSessionStatus
+import app.lumiere.lifemanager.forms.domain.FormValidationEngine
+import app.lumiere.lifemanager.forms.domain.FormValidationSessionResult
 import app.lumiere.lifemanager.forms.domain.FormSubmissionOutcome
 import app.lumiere.lifemanager.forms.domain.FormSessionTransition
 import app.lumiere.lifemanager.forms.domain.FormSubmissionMode
@@ -77,11 +79,14 @@ class FormSessionStateMachineTest {
         assertEquals(reason, (result as FormSessionTransition.Rejected).reason)
     }
 
-    private fun readyToSubmit(session: app.lumiere.lifemanager.forms.domain.FormSessionSnapshot) =
-        accepted(
-            accepted(session, FormSessionEvent.ValidationStarted),
-            FormSessionEvent.ValidationFinished(emptyList())
-        )
+    private fun validated(
+        session: app.lumiere.lifemanager.forms.domain.FormSessionSnapshot,
+        form: FormDefinition
+    ) = (FormValidationEngine.validateSession(form, session) as FormValidationSessionResult.Completed).session
+
+    private fun readyToSubmit(
+        session: app.lumiere.lifemanager.forms.domain.FormSessionSnapshot
+    ) = validated(session, definition())
 
     @Test
     fun creationStartsInitializingWithImmutableInitialValues() {
@@ -358,26 +363,11 @@ class FormSessionStateMachineTest {
             FormSessionEvent.SectionSelected(1),
             "CURRENT_SECTION_NOT_VALIDATED"
         )
-        val firstValidation = accepted(changed, FormSessionEvent.ValidationStarted)
-        val firstValidated = accepted(
-            firstValidation,
-            FormSessionEvent.ValidationFinished(
-                issues = emptyList(),
-                validatedSectionIndex = 0,
-                isFinalStep = false
-            )
-        )
+        val multiStepDefinition = definition(sections, fields)
+        val firstValidated = validated(changed, multiStepDefinition)
         assertEquals(FormSessionStatus.EDITING, firstValidated.status)
         val firstNext = accepted(firstValidated, FormSessionEvent.SectionSelected(1))
-        val secondValidation = accepted(firstNext, FormSessionEvent.ValidationStarted)
-        val secondValidated = accepted(
-            secondValidation,
-            FormSessionEvent.ValidationFinished(
-                issues = emptyList(),
-                validatedSectionIndex = 1,
-                isFinalStep = false
-            )
-        )
+        val secondValidated = validated(firstNext, multiStepDefinition)
         val next = accepted(secondValidated, FormSessionEvent.SectionSelected(2))
         assertEquals(2, next.currentSectionIndex)
         assertEquals(FormValue.Text("Guardado"), next.values["field_0"])
@@ -409,17 +399,10 @@ class FormSessionStateMachineTest {
                 classification = FormPrivacyLevel.L1
             )
         }
-        var session = initialized(definition(sections, fields))
+        val multiStepDefinition = definition(sections, fields)
+        var session = initialized(multiStepDefinition)
         for (index in 0..2) {
-            val validating = accepted(session, FormSessionEvent.ValidationStarted)
-            session = accepted(
-                validating,
-                FormSessionEvent.ValidationFinished(
-                    emptyList(),
-                    validatedSectionIndex = index,
-                    isFinalStep = index == 2
-                )
-            )
+            session = validated(session, multiStepDefinition)
             if (index < 2) {
                 session = accepted(session, FormSessionEvent.SectionSelected(index + 1))
             }
@@ -429,14 +412,7 @@ class FormSessionStateMachineTest {
             session,
             FormSessionEvent.FieldValueChanged("field_0", FormValue.Text("Alterado"))
         )
-        val revalidatedFinal = accepted(
-            accepted(editedEarlierField, FormSessionEvent.ValidationStarted),
-            FormSessionEvent.ValidationFinished(
-                emptyList(),
-                validatedSectionIndex = 2,
-                isFinalStep = true
-            )
-        )
+        val revalidatedFinal = validated(editedEarlierField, multiStepDefinition)
         assertEquals(FormSessionStatus.EDITING, revalidatedFinal.status)
         rejected(
             revalidatedFinal,
@@ -461,12 +437,9 @@ class FormSessionStateMachineTest {
                 classification = FormPrivacyLevel.L1
             )
         }
-        val session = initialized(definition(sections, fields))
-        val validating = accepted(session, FormSessionEvent.ValidationStarted)
-        val validated = accepted(
-            validating,
-            FormSessionEvent.ValidationFinished(emptyList(), validatedSectionIndex = 0, isFinalStep = false)
-        )
+        val multiStepDefinition = definition(sections, fields)
+        val session = initialized(multiStepDefinition)
+        val validated = validated(session, multiStepDefinition)
         val next = accepted(validated, FormSessionEvent.SectionSelected(1))
         val edited = accepted(
             next,
@@ -529,6 +502,16 @@ class FormSessionStateMachineTest {
             validating,
             FormSessionEvent.ValidationFinished(tooMany),
             "TOO_MANY_VALIDATION_ISSUES"
+        )
+    }
+
+    @Test
+    fun callerCannotForgeSuccessfulValidationResult() {
+        val validating = accepted(initialized(), FormSessionEvent.ValidationStarted)
+        rejected(
+            validating,
+            FormSessionEvent.ValidationFinished(emptyList()),
+            "UNTRUSTED_VALIDATION_RESULT"
         )
     }
 
