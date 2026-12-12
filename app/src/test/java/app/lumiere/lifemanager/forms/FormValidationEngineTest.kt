@@ -73,6 +73,32 @@ class FormValidationEngineTest {
     }
 
     @Test
+    fun rejectsOversizedValueMapBeforeIteratingOrCopyingIt() {
+        val oversized = object : Map<String, FormValue?> {
+            override val size: Int get() = 257
+            override fun isEmpty(): Boolean = false
+            override fun containsKey(key: String): Boolean = false
+            override fun containsValue(value: FormValue?): Boolean = false
+            override fun get(key: String): FormValue? = null
+            override val entries: Set<Map.Entry<String, FormValue?>>
+                get() = error("Oversized map must be rejected before iteration.")
+            override val keys: Set<String>
+                get() = error("Oversized map must be rejected before iteration.")
+            override val values: Collection<FormValue?>
+                get() = error("Oversized map must be rejected before iteration.")
+        }
+        val result = FormValidationEngine.validate(
+            definition(listOf(field("name"))),
+            oversized
+        )
+        assertTrue(result is FormValidationResult.Rejected)
+        assertEquals(
+            listOf("TOO_MANY_VALIDATION_VALUES"),
+            (result as FormValidationResult.Rejected).reasons
+        )
+    }
+
+    @Test
     fun reportsRequiredAndTextLengthErrorsWithoutReturningValue() {
         val secret = "private-value-should-not-appear"
         val form = definition(listOf(
