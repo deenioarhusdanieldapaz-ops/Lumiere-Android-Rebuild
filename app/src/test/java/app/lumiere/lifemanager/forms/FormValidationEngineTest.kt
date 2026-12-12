@@ -2,6 +2,8 @@ package app.lumiere.lifemanager.forms
 
 import app.lumiere.lifemanager.forms.domain.FormDefinition
 import app.lumiere.lifemanager.forms.domain.FormFieldDefinition
+import app.lumiere.lifemanager.forms.domain.FormFieldFormatting
+import app.lumiere.lifemanager.forms.domain.FormOption
 import app.lumiere.lifemanager.forms.domain.FormFieldType
 import app.lumiere.lifemanager.forms.domain.FormModePolicy
 import app.lumiere.lifemanager.forms.domain.FormPrivacyLevel
@@ -120,6 +122,36 @@ class FormValidationEngineTest {
         ))
         val result = issues(FormValidationEngine.validate(form, mapOf("code" to FormValue.Text("ab12"))))
         assertEquals(setOf("PATTERN", "MAX_LENGTH"), result.map { it.code }.toSet())
+    }
+
+    @Test
+    fun validatesMinimumAndMaximumSelectionCounts() {
+        val choices = field("choices", FormFieldType.MULTI_SELECTION).copy(
+            formatting = FormFieldFormatting(options = listOf(
+                FormOption("a", "A"), FormOption("b", "B"), FormOption("c", "C")
+            )),
+            validationRules = listOf(
+                FormValidationRule("choices.min", FormValidationCode.MIN_SELECTIONS, parameters = mapOf("value" to "2")),
+                FormValidationRule("choices.max", FormValidationCode.MAX_SELECTIONS, parameters = mapOf("value" to "3"))
+            )
+        )
+        val form = definition(listOf(choices))
+        val result = issues(FormValidationEngine.validate(
+            form, mapOf("choices" to FormValue.Selection(listOf("a")))
+        ))
+        assertEquals(listOf("MIN_SELECTIONS"), result.map { it.code })
+    }
+
+    @Test
+    fun rejectsSelectionIdentifiersNotDeclaredByField() {
+        val choices = field("choices", FormFieldType.MULTI_SELECTION).copy(
+            formatting = FormFieldFormatting(options = listOf(FormOption("a", "A")))
+        )
+        val result = issues(FormValidationEngine.validate(
+            definition(listOf(choices)),
+            mapOf("choices" to FormValue.Selection(listOf("unknown")))
+        ))
+        assertEquals("INVALID_SELECTION", result.single().code)
     }
 
     @Test
