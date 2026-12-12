@@ -79,6 +79,7 @@ class FormSessionSnapshot internal constructor(
     val submissionOutcome: FormSubmissionOutcome = FormSubmissionOutcome.NONE,
     val accessDeniedCode: String? = null,
     val currentSectionIndex: Int,
+    validatedSectionIndexes: Set<Int> = emptySet(),
     values: Map<String, FormValue?>,
     issues: List<FormSessionIssue>,
     val failureCode: String? = null
@@ -86,12 +87,15 @@ class FormSessionSnapshot internal constructor(
     val values: Map<String, FormValue?> = freezeValues(values)
     val issues: List<FormSessionIssue> =
         Collections.unmodifiableList(ArrayList(issues))
+    val validatedSectionIndexes: Set<Int> =
+        Collections.unmodifiableSet(LinkedHashSet(validatedSectionIndexes))
 
     internal fun changed(
         status: FormSessionStatus = this.status,
         submissionOutcome: FormSubmissionOutcome = this.submissionOutcome,
         accessDeniedCode: String? = this.accessDeniedCode,
         currentSectionIndex: Int = this.currentSectionIndex,
+        validatedSectionIndexes: Set<Int> = this.validatedSectionIndexes,
         values: Map<String, FormValue?> = this.values,
         issues: List<FormSessionIssue> = this.issues,
         failureCode: String? = this.failureCode
@@ -105,6 +109,7 @@ class FormSessionSnapshot internal constructor(
         submissionOutcome = submissionOutcome,
         accessDeniedCode = accessDeniedCode,
         currentSectionIndex = currentSectionIndex,
+        validatedSectionIndexes = validatedSectionIndexes,
         values = values,
         issues = issues,
         failureCode = failureCode
@@ -142,7 +147,9 @@ sealed interface FormSessionEvent {
     data class SectionSelected(val index: Int) : FormSessionEvent
     data object ValidationStarted : FormSessionEvent
     data class ValidationFinished(
-        val issues: List<FormSessionIssue>
+        val issues: List<FormSessionIssue>,
+        val validatedSectionIndex: Int? = null,
+        val isFinalStep: Boolean = true
     ) : FormSessionEvent
     data object SubmissionStarted : FormSessionEvent
     /** This event is accepted only after the owning module confirms durable persistence. */
@@ -221,6 +228,7 @@ object FormSessionStateMachine {
                         session.changed(
                             status = FormSessionStatus.EDITING,
                             values = updatedValues,
+                            validatedSectionIndexes = emptySet(),
                             issues = emptyList(),
                             failureCode = null
                         )
@@ -237,6 +245,10 @@ object FormSessionStateMachine {
                     reject("SECTION_INDEX_OUT_OF_RANGE")
                 } else if (event.index > session.currentSectionIndex + 1) {
                     reject("SECTION_FORWARD_SKIP_NOT_ALLOWED")
+                } else if (event.index == session.currentSectionIndex + 1 &&
+                    session.currentSectionIndex !in session.validatedSectionIndexes
+                ) {
+                    reject("CURRENT_SECTION_NOT_VALIDATED")
                 } else {
                     accept(
                         session.changed(
@@ -287,15 +299,34 @@ object FormSessionStateMachine {
                             }
                         ) {
                             reject("INVALID_VALIDATION_ISSUES")
+                        } else if (session.mode == FormMode.MULTI_STEP &&
+                            (event.validatedSectionIndex != session.currentSectionIndex ||
+                                event.isFinalStep != (session.currentSectionIndex == session.sectionCount - 1))
+                        ) {
+                            reject("INVALID_MULTI_STEP_VALIDATION_RESULT")
+                        } else if (session.mode != FormMode.MULTI_STEP &&
+                            (event.validatedSectionIndex != null || !event.isFinalStep)
+                        ) {
+                            reject("SECTION_VALIDATION_NOT_APPLICABLE")
                         } else {
                             val issues = Collections.unmodifiableList(issueSnapshot)
+                            val validatedSections = LinkedHashSet(session.validatedSectionIndexes)
+                            if (session.mode == FormMode.MULTI_STEP) {
+                                if (issues.isEmpty()) {
+                                    validatedSections += session.currentSectionIndex
+                                } else {
+                                    validatedSections -= session.currentSectionIndex
+                                }
+                            }
                             accept(
                                 session.changed(
-                                    status = if (issues.isEmpty()) {
-                                        FormSessionStatus.READY_TO_SUBMIT
-                                    } else {
-                                        FormSessionStatus.VALIDATION_FAILED
+                                    status = when {
+                                        issues.isNotEmpty() -> FormSessionStatus.VALIDATION_FAILED
+                                        session.mode == FormMode.MULTI_STEP && !event.isFinalStep ->
+                                            FormSessionStatus.EDITING
+                                        else -> FormSessionStatus.READY_TO_SUBMIT
                                     },
+                                    validatedSectionIndexes = validatedSections,
                                     issues = issues
                                 )
                             )
