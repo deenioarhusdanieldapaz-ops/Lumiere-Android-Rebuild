@@ -12,6 +12,7 @@ import app.lumiere.lifemanager.forms.domain.FormSessionEvent
 import app.lumiere.lifemanager.forms.domain.FormSessionIssue
 import app.lumiere.lifemanager.forms.domain.FormSessionStateMachine
 import app.lumiere.lifemanager.forms.domain.FormSessionStatus
+import app.lumiere.lifemanager.forms.domain.FormSubmissionOutcome
 import app.lumiere.lifemanager.forms.domain.FormSessionTransition
 import app.lumiere.lifemanager.forms.domain.FormSubmissionMode
 import app.lumiere.lifemanager.forms.domain.FormSubmissionPolicy
@@ -215,6 +216,98 @@ class FormSessionStateMachineTest {
         )
         assertEquals(FormSessionStatus.ACCESS_DENIED, denied.status)
         assertEquals("AUTHORIZATION_REVOKED", denied.failureCode)
+    }
+
+    @Test
+    fun persistenceOutcomeIsRecordedAfterAccessIsRevoked() {
+        val submitting = accepted(
+            readyToSubmit(initialized()),
+            FormSessionEvent.SubmissionStarted
+        )
+        val denied = accepted(
+            submitting,
+            FormSessionEvent.AccessDenied("AUTHORIZATION_REVOKED")
+        )
+        assertEquals(FormSubmissionOutcome.IN_FLIGHT, denied.submissionOutcome)
+
+        val completed = accepted(denied, FormSessionEvent.PersistenceConfirmed)
+        assertEquals(FormSessionStatus.ACCESS_DENIED, completed.status)
+        assertEquals(FormSubmissionOutcome.PERSISTED, completed.submissionOutcome)
+        rejected(
+            completed,
+            FormSessionEvent.PersistenceConfirmed,
+            "PERSISTENCE_CONFIRMATION_NOT_EXPECTED"
+        )
+    }
+
+    @Test
+    fun submissionFailureIsRecordedAfterAccessIsRevoked() {
+        val submitting = accepted(
+            readyToSubmit(initialized()),
+            FormSessionEvent.SubmissionStarted
+        )
+        val denied = accepted(
+            submitting,
+            FormSessionEvent.AccessDenied("AUTHORIZATION_REVOKED")
+        )
+        val failed = accepted(
+            denied,
+            FormSessionEvent.SubmissionFailed("MODULE_WRITE_FAILED")
+        )
+        assertEquals(FormSessionStatus.ACCESS_DENIED, failed.status)
+        assertEquals(FormSubmissionOutcome.FAILED, failed.submissionOutcome)
+        assertEquals("MODULE_WRITE_FAILED", failed.failureCode)
+    }
+
+    @Test
+    fun conflictIsRecordedAfterAccessIsRevoked() {
+        val submitting = accepted(
+            readyToSubmit(initialized()),
+            FormSessionEvent.SubmissionStarted
+        )
+        val denied = accepted(
+            submitting,
+            FormSessionEvent.AccessDenied("AUTHORIZATION_REVOKED")
+        )
+        val conflict = accepted(
+            denied,
+            FormSessionEvent.ConflictDetected("REVISION_CHANGED")
+        )
+        assertEquals(FormSessionStatus.ACCESS_DENIED, conflict.status)
+        assertEquals(FormSubmissionOutcome.CONFLICT, conflict.submissionOutcome)
+        assertEquals("REVISION_CHANGED", conflict.failureCode)
+    }
+
+    @Test
+    fun oversizedTextValueIsRejectedBeforeSnapshotting() {
+        val oversized = FormValue.Text("x".repeat(16_385))
+        rejected(
+            initialized(),
+            FormSessionEvent.FieldValueChanged("name", oversized),
+            "FIELD_VALUE_OUT_OF_BOUNDS"
+        )
+    }
+
+    @Test
+    fun oversizedSelectionIsRejectedBeforeSnapshotting() {
+        val oversized = FormValue.Selection(
+            List(129) { index -> "option_$index" }
+        )
+        rejected(
+            initialized(),
+            FormSessionEvent.FieldValueChanged("name", oversized),
+            "FIELD_VALUE_OUT_OF_BOUNDS"
+        )
+    }
+
+    @Test
+    fun duplicateSelectionIdentifiersAreRejected() {
+        val duplicate = FormValue.Selection(listOf("option_a", "option_a"))
+        rejected(
+            initialized(),
+            FormSessionEvent.FieldValueChanged("name", duplicate),
+            "FIELD_VALUE_OUT_OF_BOUNDS"
+        )
     }
 
     @Test
