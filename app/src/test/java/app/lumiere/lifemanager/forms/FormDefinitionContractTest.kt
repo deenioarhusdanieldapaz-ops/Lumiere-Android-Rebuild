@@ -12,6 +12,9 @@ import app.lumiere.lifemanager.forms.domain.FormValidationRule
 import app.lumiere.lifemanager.forms.domain.immutableSnapshot
 import app.lumiere.lifemanager.forms.domain.FormFieldType
 import app.lumiere.lifemanager.forms.domain.FormModePolicy
+import app.lumiere.lifemanager.forms.domain.FormMode
+import app.lumiere.lifemanager.forms.domain.FormModeSelection
+import app.lumiere.lifemanager.forms.domain.FormModeSelector
 import app.lumiere.lifemanager.forms.domain.FormPrivacyLevel
 import app.lumiere.lifemanager.forms.domain.FormSectionDefinition
 import app.lumiere.lifemanager.forms.domain.FormSecurityPolicy
@@ -345,6 +348,116 @@ class FormDefinitionContractTest {
             )
         )
         assertInvalid(definition(listOf(field)), "UNEXPECTED_VISIBILITY_EXPECTED_VALUE")
+    }
+
+    @Test
+    fun automaticModeSelectsQuickForSmallSingleSectionForm() {
+        val value = definition().copy(
+            fields = listOf(
+                definition().fields.single().copy(initialValue = null, fieldId = "one")
+            )
+        )
+        assertEquals(FormModeSelection.Selected(FormMode.QUICK), FormModeSelector.select(value))
+    }
+
+    @Test
+    fun automaticModeSelectsFullForMediumForm() {
+        val base = definition().fields.single().copy(initialValue = null)
+        val sections = listOf(
+            FormSectionDefinition("first", "Primeira", 0),
+            FormSectionDefinition("second", "Segunda", 1)
+        )
+        val fields = listOf(
+            base.copy(fieldId = "one", sectionId = "first"),
+            base.copy(fieldId = "two", sectionId = "second"),
+            base.copy(fieldId = "three", sectionId = "second"),
+            base.copy(fieldId = "four", sectionId = "second"),
+            base.copy(fieldId = "five", sectionId = "second")
+        )
+        val value = definition(fields).copy(sections = sections)
+        assertEquals(FormModeSelection.Selected(FormMode.FULL), FormModeSelector.select(value))
+    }
+
+    @Test
+    fun automaticModeSelectsMultiStepForThreeOrMoreSections() {
+        val value = definition().copy(
+            sections = listOf(
+                FormSectionDefinition("one", "Um", 0),
+                FormSectionDefinition("two", "Dois", 1),
+                FormSectionDefinition("three", "Três", 2)
+            )
+        )
+        assertEquals(FormModeSelection.Selected(FormMode.MULTI_STEP), FormModeSelector.select(value))
+    }
+
+    @Test
+    fun automaticModeSelectsMultiStepForMoreThanEightFields() {
+        val base = definition().fields.single().copy(initialValue = null)
+        val fields = (1..9).map { base.copy(fieldId = "field_$it") }
+        assertEquals(
+            FormModeSelection.Selected(FormMode.MULTI_STEP),
+            FormModeSelector.select(definition(fields))
+        )
+    }
+
+    @Test
+    fun automaticModeSelectsMultiStepForComplexVisibilityChain() {
+        val base = definition().fields.single().copy(type = FormFieldType.SHORT_TEXT, initialValue = null)
+        val first = base.copy(fieldId = "first")
+        val second = base.copy(
+            fieldId = "second",
+            visibility = FormVisibilityRule("first", FormVisibilityOperator.IS_SET)
+        )
+        val third = base.copy(
+            fieldId = "third",
+            visibility = FormVisibilityRule("second", FormVisibilityOperator.IS_SET)
+        )
+        assertEquals(
+            FormModeSelection.Selected(FormMode.MULTI_STEP),
+            FormModeSelector.select(definition(listOf(first, second, third)))
+        )
+    }
+
+    @Test
+    fun explicitQuickPolicyIsRejectedWhenProgressionIsRequired() {
+        val value = definition().copy(
+            modePolicy = FormModePolicy.QUICK_ONLY,
+            sections = listOf(
+                FormSectionDefinition("one", "Um", 0),
+                FormSectionDefinition("two", "Dois", 1),
+                FormSectionDefinition("three", "Três", 2)
+            )
+        )
+        assertEquals(
+            FormModeSelection.Rejected(listOf("QUICK_MODE_INCOMPATIBLE_WITH_FORM_COMPLEXITY")),
+            FormModeSelector.select(value)
+        )
+    }
+
+    @Test
+    fun explicitFullPolicyIsRejectedWhenProgressionIsRequired() {
+        val value = definition().copy(
+            modePolicy = FormModePolicy.FULL_ONLY,
+            fields = (1..9).map { index ->
+                definition().fields.single().copy(fieldId = "field_$index", initialValue = null)
+            }
+        )
+        assertEquals(
+            FormModeSelection.Rejected(listOf("FULL_MODE_CANNOT_SATISFY_REQUIRED_PROGRESSION")),
+            FormModeSelector.select(value)
+        )
+    }
+
+    @Test
+    fun explicitMultiStepPolicyIsHonoured() {
+        val value = definition().copy(modePolicy = FormModePolicy.MULTI_STEP_ONLY)
+        assertEquals(FormModeSelection.Selected(FormMode.MULTI_STEP), FormModeSelector.select(value))
+    }
+
+    @Test
+    fun modeSelectionRejectsInvalidDefinition() {
+        val value = definition().copy(fields = emptyList())
+        assertTrue(FormModeSelector.select(value) is FormModeSelection.Rejected)
     }
 
     @Test
