@@ -17,8 +17,8 @@ import app.lumiere.lifemanager.forms.domain.FormSubmissionMode
 import app.lumiere.lifemanager.forms.domain.FormSubmissionPolicy
 import app.lumiere.lifemanager.forms.domain.FormValue
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class FormSessionStateMachineTest {
@@ -89,7 +89,7 @@ class FormSessionStateMachineTest {
         assertEquals(FormValue.Text("Inicial"), session.values["name"])
         try {
             (session.values as MutableMap<String, FormValue?>).clear()
-            assertFalse("A sessão permitiu alterar os valores.", true)
+            fail("A sessão permitiu alterar os valores.")
         } catch (_: UnsupportedOperationException) {
             // Expected: the session snapshot is immutable.
         }
