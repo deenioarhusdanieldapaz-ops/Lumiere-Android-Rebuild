@@ -191,9 +191,15 @@ class FormSessionStateMachineTest {
             FormSessionEvent.AccessDenied("PERMISSION_REQUIRED")
         )
         assertEquals(FormSessionStatus.ACCESS_DENIED, denied.status)
-        assertEquals(
-            FormSessionStatus.EDITING,
-            accepted(denied, FormSessionEvent.ResumeEditing).status
+        rejected(
+            denied,
+            FormSessionEvent.ResumeEditing,
+            "SESSION_CANNOT_RESUME"
+        )
+        rejected(
+            conflict,
+            FormSessionEvent.ResumeEditing,
+            "SESSION_CANNOT_RESUME"
         )
     }
 
@@ -267,4 +273,15 @@ class FormSessionStateMachineTest {
         val invalid = definition().copy(fields = emptyList())
         assertTrue(FormSessionStateMachine.create(invalid) is FormSessionCreation.Rejected)
     }
-}
+} 
+    @Test
+    fun duplicateValidationIssuesAreRejected() {
+        val validating = accepted(initialized(), FormSessionEvent.ValidationStarted)
+        val duplicate = FormSessionIssue("name", "REQUIRED")
+        rejected(
+            validating,
+            FormSessionEvent.ValidationFinished(listOf(duplicate, duplicate)),
+            "INVALID_VALIDATION_ISSUES"
+        )
+    }
+
