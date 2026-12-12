@@ -37,10 +37,11 @@ object FormValidationEngine {
         if (sectionId != null && definition.sections.none { it.sectionId == sectionId }) {
             return FormValidationResult.Rejected(listOf("UNKNOWN_VALIDATION_SECTION"))
         }
-        val suppliedValues = java.util.LinkedHashMap(values)
-        if (suppliedValues.size > MAX_VALIDATION_VALUES) {
+        // Reject oversized caller-owned maps before allocating a defensive copy.
+        if (values.size > MAX_VALIDATION_VALUES) {
             return FormValidationResult.Rejected(listOf("TOO_MANY_VALIDATION_VALUES"))
         }
+        val suppliedValues = java.util.LinkedHashMap(values)
         val fields = definition.fields.associateBy { it.fieldId }
         val orderedSections = definition.sections.sortedBy { it.position }
         val sectionIndexes = orderedSections.mapIndexed { index, section -> section.sectionId to index }.toMap()
