@@ -229,10 +229,12 @@ class FormSessionStateMachineTest {
             FormSessionEvent.AccessDenied("AUTHORIZATION_REVOKED")
         )
         assertEquals(FormSubmissionOutcome.IN_FLIGHT, denied.submissionOutcome)
+        assertEquals("AUTHORIZATION_REVOKED", denied.accessDeniedCode)
 
         val completed = accepted(denied, FormSessionEvent.PersistenceConfirmed)
         assertEquals(FormSessionStatus.ACCESS_DENIED, completed.status)
         assertEquals(FormSubmissionOutcome.PERSISTED, completed.submissionOutcome)
+        assertEquals("AUTHORIZATION_REVOKED", completed.accessDeniedCode)
         rejected(
             completed,
             FormSessionEvent.PersistenceConfirmed,
@@ -257,6 +259,7 @@ class FormSessionStateMachineTest {
         assertEquals(FormSessionStatus.ACCESS_DENIED, failed.status)
         assertEquals(FormSubmissionOutcome.FAILED, failed.submissionOutcome)
         assertEquals("MODULE_WRITE_FAILED", failed.failureCode)
+        assertEquals("AUTHORIZATION_REVOKED", failed.accessDeniedCode)
     }
 
     @Test
@@ -276,6 +279,7 @@ class FormSessionStateMachineTest {
         assertEquals(FormSessionStatus.ACCESS_DENIED, conflict.status)
         assertEquals(FormSubmissionOutcome.CONFLICT, conflict.submissionOutcome)
         assertEquals("REVISION_CHANGED", conflict.failureCode)
+        assertEquals("AUTHORIZATION_REVOKED", conflict.accessDeniedCode)
     }
 
     @Test
