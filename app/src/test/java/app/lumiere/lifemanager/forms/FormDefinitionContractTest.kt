@@ -9,6 +9,8 @@ import app.lumiere.lifemanager.forms.domain.FormFieldFormatting
 import app.lumiere.lifemanager.forms.domain.FormOption
 import app.lumiere.lifemanager.forms.domain.FormValidationCode
 import app.lumiere.lifemanager.forms.domain.FormValidationRule
+import app.lumiere.lifemanager.forms.domain.FormRelationalOperator
+import app.lumiere.lifemanager.forms.domain.FormRelationalRule
 import app.lumiere.lifemanager.forms.domain.immutableSnapshot
 import app.lumiere.lifemanager.forms.domain.FormFieldType
 import app.lumiere.lifemanager.forms.domain.FormModePolicy
@@ -460,6 +462,69 @@ class FormDefinitionContractTest {
     fun modeSelectionRejectsInvalidDefinition() {
         val value = definition().copy(fields = emptyList())
         assertTrue(FormModeSelector.select(value) is FormModeSelection.Rejected)
+    }
+
+    @Test
+    fun acceptsTypedRelationalDateRule() {
+        val start = definition().fields.single().copy(
+            fieldId = "start",
+            type = FormFieldType.DATE,
+            initialValue = FormValue.DateValue("2026-12-01")
+        )
+        val end = start.copy(fieldId = "end", initialValue = FormValue.DateValue("2026-12-02"))
+        val value = definition(listOf(start, end)).copy(
+            relationalRules = listOf(
+                FormRelationalRule(
+                    ruleId = "date.order",
+                    sourceFieldId = "start",
+                    operator = FormRelationalOperator.LESS_THAN,
+                    targetFieldId = "end",
+                    code = "DATE_ORDER"
+                )
+            )
+        )
+        assertEquals(FormContractValidation.Valid, FormDefinitionValidator.validate(value))
+    }
+
+    @Test
+    fun rejectsRelationalRuleWithUnknownTarget() {
+        val source = definition().fields.single().copy(
+            fieldId = "start",
+            type = FormFieldType.DATE,
+            initialValue = FormValue.DateValue("2026-12-01")
+        )
+        val value = definition(listOf(source)).copy(
+            relationalRules = listOf(
+                FormRelationalRule(
+                    "date.order", "start", FormRelationalOperator.LESS_THAN,
+                    "missing", code = "DATE_ORDER"
+                )
+            )
+        )
+        assertInvalid(value, "UNKNOWN_RELATIONAL_TARGET_FIELD")
+    }
+
+    @Test
+    fun rejectsIncompatibleRelationalComparisonTypes() {
+        val date = definition().fields.single().copy(
+            fieldId = "date",
+            type = FormFieldType.DATE,
+            initialValue = FormValue.DateValue("2026-12-01")
+        )
+        val amount = definition().fields.single().copy(
+            fieldId = "amount",
+            type = FormFieldType.CURRENCY,
+            initialValue = FormValue.Decimal("10.00")
+        )
+        val value = definition(listOf(date, amount)).copy(
+            relationalRules = listOf(
+                FormRelationalRule(
+                    "invalid.compare", "date", FormRelationalOperator.LESS_THAN,
+                    "amount", code = "INVALID_COMPARE"
+                )
+            )
+        )
+        assertInvalid(value, "RELATIONAL_FIELD_TYPE_MISMATCH")
     }
 
     @Test
