@@ -237,6 +237,11 @@ object FormDefinitionValidator {
         if (input.validationRules.size > MAX_RULES ||
             input.fields.sumOf { it.validationRules.size } > MAX_RULES
         ) preflightErrors += "TOO_MANY_FORM_RULES"
+        (input.validationRules + input.fields.flatMap { it.validationRules }).forEach { rule ->
+            if (rule.parameters.size > 1 ||
+                rule.parameters.any { (key, value) -> key.length > 128 || value.length > 256 }
+            ) preflightErrors += "VALIDATION_PARAMETER_LIMIT_EXCEEDED"
+        }
         input.fields.forEach { field ->
             if (field.validationRules.size > MAX_RULES ||
                 field.permissions.size > MAX_OPTIONS ||
