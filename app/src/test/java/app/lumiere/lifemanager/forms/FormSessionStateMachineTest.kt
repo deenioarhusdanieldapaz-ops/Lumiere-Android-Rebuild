@@ -394,6 +394,58 @@ class FormSessionStateMachineTest {
     }
 
     @Test
+    fun finalStepCannotBecomeReadyWhenEarlierStepWasInvalidated() {
+        val sections = listOf(
+            FormSectionDefinition("one", "Um", 0),
+            FormSectionDefinition("two", "Dois", 1),
+            FormSectionDefinition("three", "Três", 2)
+        )
+        val fields = sections.mapIndexed { index, section ->
+            FormFieldDefinition(
+                fieldId = "field_$index",
+                sectionId = section.sectionId,
+                type = FormFieldType.SHORT_TEXT,
+                label = "Campo $index",
+                classification = FormPrivacyLevel.L1
+            )
+        }
+        var session = initialized(definition(sections, fields))
+        for (index in 0..2) {
+            val validating = accepted(session, FormSessionEvent.ValidationStarted)
+            session = accepted(
+                validating,
+                FormSessionEvent.ValidationFinished(
+                    emptyList(),
+                    validatedSectionIndex = index,
+                    isFinalStep = index == 2
+                )
+            )
+            if (index < 2) {
+                session = accepted(session, FormSessionEvent.SectionSelected(index + 1))
+            }
+        }
+        assertEquals(FormSessionStatus.READY_TO_SUBMIT, session.status)
+        val editedEarlierField = accepted(
+            session,
+            FormSessionEvent.FieldValueChanged("field_0", FormValue.Text("Alterado"))
+        )
+        val revalidatedFinal = accepted(
+            accepted(editedEarlierField, FormSessionEvent.ValidationStarted),
+            FormSessionEvent.ValidationFinished(
+                emptyList(),
+                validatedSectionIndex = 2,
+                isFinalStep = true
+            )
+        )
+        assertEquals(FormSessionStatus.EDITING, revalidatedFinal.status)
+        rejected(
+            revalidatedFinal,
+            FormSessionEvent.SubmissionStarted,
+            "SUBMISSION_REQUIRES_VALIDATED_SESSION"
+        )
+    }
+
+    @Test
     fun editingAnyFieldInvalidatesPreviouslyValidatedSections() {
         val sections = listOf(
             FormSectionDefinition("one", "Um", 0),
