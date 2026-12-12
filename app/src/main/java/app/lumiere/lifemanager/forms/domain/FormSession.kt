@@ -409,7 +409,7 @@ object FormSessionStateMachine {
 
             FormSessionEvent.Cancel -> {
                 if (session.status in TERMINAL_STATUSES ||
-                    session.status == FormSessionStatus.SUBMITTING
+                    session.submissionOutcome == FormSubmissionOutcome.IN_FLIGHT
                 ) {
                     reject("CANCELLATION_NOT_ALLOWED")
                 } else {
