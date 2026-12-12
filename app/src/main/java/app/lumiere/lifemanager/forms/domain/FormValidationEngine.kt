@@ -44,7 +44,15 @@ object FormValidationEngine {
                 return FormValidationResult.Rejected(listOf("FIELD_VALUE_TYPE_MISMATCH"))
             }
         }
-        val current = definition.fields.associate { it.fieldId to values[it.fieldId] }
+        val current = definition.fields.associate { field ->
+            val value = values[field.fieldId]
+            field.fieldId to when (value) {
+                is FormValue.Selection -> value.copy(
+                    selectedIds = Collections.unmodifiableList(ArrayList(value.selectedIds))
+                )
+                else -> value
+            }
+        }
         val issues = linkedSetOf<FormSessionIssue>()
         val visibility = mutableMapOf<String, Boolean>()
 
@@ -239,6 +247,9 @@ object FormValidationEngine {
         is FormValue.DateTimeValue -> value.isoDateTime
         is FormValue.Selection -> value.selectedIds.joinToString(",")
         is FormValue.Reference -> value.referenceId
+        is FormValue.DateTimeIntervalValue -> "${value.start}/${value.end}"
+        is FormValue.DurationValue -> "${value.seconds}:${value.nanos}"
+        is FormValue.FrequencyValue -> "${value.intervalCount}:${value.unit.name}"
         else -> null
     }
 
