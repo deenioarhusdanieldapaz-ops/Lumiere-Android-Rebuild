@@ -353,8 +353,32 @@ class FormSessionStateMachineTest {
             session,
             FormSessionEvent.FieldValueChanged("field_0", FormValue.Text("Guardado"))
         )
-        val firstNext = accepted(changed, FormSessionEvent.SectionSelected(1))
-        val next = accepted(firstNext, FormSessionEvent.SectionSelected(2))
+        rejected(
+            changed,
+            FormSessionEvent.SectionSelected(1),
+            "CURRENT_SECTION_NOT_VALIDATED"
+        )
+        val firstValidation = accepted(changed, FormSessionEvent.ValidationStarted)
+        val firstValidated = accepted(
+            firstValidation,
+            FormSessionEvent.ValidationFinished(
+                issues = emptyList(),
+                validatedSectionIndex = 0,
+                isFinalStep = false
+            )
+        )
+        assertEquals(FormSessionStatus.EDITING, firstValidated.status)
+        val firstNext = accepted(firstValidated, FormSessionEvent.SectionSelected(1))
+        val secondValidation = accepted(firstNext, FormSessionEvent.ValidationStarted)
+        val secondValidated = accepted(
+            secondValidation,
+            FormSessionEvent.ValidationFinished(
+                issues = emptyList(),
+                validatedSectionIndex = 1,
+                isFinalStep = false
+            )
+        )
+        val next = accepted(secondValidated, FormSessionEvent.SectionSelected(2))
         assertEquals(2, next.currentSectionIndex)
         assertEquals(FormValue.Text("Guardado"), next.values["field_0"])
         rejected(
@@ -366,6 +390,41 @@ class FormSessionStateMachineTest {
             changed,
             FormSessionEvent.SectionSelected(2),
             "SECTION_FORWARD_SKIP_NOT_ALLOWED"
+        )
+    }
+
+    @Test
+    fun editingAnyFieldInvalidatesPreviouslyValidatedSections() {
+        val sections = listOf(
+            FormSectionDefinition("one", "Um", 0),
+            FormSectionDefinition("two", "Dois", 1),
+            FormSectionDefinition("three", "Três", 2)
+        )
+        val fields = sections.mapIndexed { index, section ->
+            FormFieldDefinition(
+                fieldId = "field_$index",
+                sectionId = section.sectionId,
+                type = FormFieldType.SHORT_TEXT,
+                label = "Campo $index",
+                classification = FormPrivacyLevel.L1
+            )
+        }
+        val session = initialized(definition(sections, fields))
+        val validating = accepted(session, FormSessionEvent.ValidationStarted)
+        val validated = accepted(
+            validating,
+            FormSessionEvent.ValidationFinished(emptyList(), validatedSectionIndex = 0, isFinalStep = false)
+        )
+        val next = accepted(validated, FormSessionEvent.SectionSelected(1))
+        val edited = accepted(
+            next,
+            FormSessionEvent.FieldValueChanged("field_1", FormValue.Text("Alterado"))
+        )
+        assertTrue(edited.validatedSectionIndexes.isEmpty())
+        rejected(
+            edited,
+            FormSessionEvent.SectionSelected(2),
+            "CURRENT_SECTION_NOT_VALIDATED"
         )
     }
 
