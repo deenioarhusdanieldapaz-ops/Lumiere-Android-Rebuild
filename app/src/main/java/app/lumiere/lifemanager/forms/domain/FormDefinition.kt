@@ -225,6 +225,41 @@ object FormDefinitionValidator {
      * validated and must use this snapshot for all subsequent processing.
      */
     fun validateAndSnapshot(input: FormDefinition): FormDefinitionValidation {
+        // Reject oversized producer-owned collections before allocating the immutable snapshot.
+        // These bounds are intentionally checked on the original definition at the trust boundary.
+        val preflightErrors = linkedSetOf<String>()
+        if (input.sections.isEmpty() || input.sections.size > MAX_SECTIONS) {
+            preflightErrors += "INVALID_SECTION_COUNT"
+        }
+        if (input.fields.isEmpty() || input.fields.size > MAX_FIELDS) {
+            preflightErrors += "INVALID_FIELD_COUNT"
+        }
+        if (input.validationRules.size > MAX_RULES ||
+            input.fields.sumOf { it.validationRules.size } > MAX_RULES
+        ) preflightErrors += "TOO_MANY_FORM_RULES"
+        input.fields.forEach { field ->
+            if (field.validationRules.size > MAX_RULES ||
+                field.permissions.size > MAX_OPTIONS ||
+                field.formatting.options.size > MAX_OPTIONS ||
+                field.formatting.attributes.size > 32 ||
+                ((field.initialValue as? FormValue.Selection)?.selectedIds?.size ?: 0) > MAX_OPTIONS
+            ) preflightErrors += "FIELD_COLLECTION_LIMIT_EXCEEDED"
+            if (field.formatting.attributes.any { (key, value) ->
+                    key.length > 128 || value.length > 256
+                }
+            ) preflightErrors += "FORMATTING_ATTRIBUTE_LIMIT_EXCEEDED"
+            if (field.validationRules.any { rule ->
+                    rule.parameters.size > 1 ||
+                        rule.parameters.any { (key, value) -> key.length > 128 || value.length > 256 }
+                }
+            ) preflightErrors += "VALIDATION_PARAMETER_LIMIT_EXCEEDED"
+        }
+        if (preflightErrors.isNotEmpty()) {
+            return FormDefinitionValidation.Invalid(
+                Collections.unmodifiableList(preflightErrors.toList())
+            )
+        }
+
         val definition = input.immutableSnapshot()
         val errors = linkedSetOf<String>()
         fun validId(value: String) = FORM_STABLE_ID.matches(value)
@@ -247,16 +282,13 @@ object FormDefinitionValidator {
         if (!validText(definition.submissionPolicy.purpose, MAX_DESCRIPTION_LENGTH)) {
             errors += "INVALID_SUBMISSION_PURPOSE"
         }
+        if (definition.submissionPolicy.mode == FormSubmissionMode.STRICT &&
+            (!definition.submissionPolicy.requireIdempotency ||
+                !definition.submissionPolicy.requireExpectedRevision)
+        ) errors += "STRICT_SUBMISSION_GUARANTEES_REQUIRED"
         if (!definition.security.requireStrongAuthenticationForL3 ||
             !definition.security.clearL3OnBackground
         ) errors += "L3_SECURITY_POLICY_WEAKENED"
-
-        fun privacyRank(level: FormPrivacyLevel) = when (level) {
-            FormPrivacyLevel.L0 -> 0
-            FormPrivacyLevel.L1 -> 1
-            FormPrivacyLevel.L2 -> 2
-            FormPrivacyLevel.L3 -> 3
-        }
 
         if (definition.sections.map { it.sectionId }.distinct().size != definition.sections.size) {
             errors += "DUPLICATE_SECTION_ID"
@@ -281,9 +313,6 @@ object FormDefinitionValidator {
             if (!validText(field.label, MAX_FIELD_LABEL_LENGTH)) errors += "INVALID_FIELD_LABEL"
             if (field.description != null && !validText(field.description, MAX_DESCRIPTION_LENGTH)) {
                 errors += "INVALID_FIELD_DESCRIPTION"
-            }
-            if (privacyRank(field.classification) < privacyRank(definition.security.defaultClassification)) {
-                errors += "FIELD_CLASSIFICATION_BELOW_DEFAULT"
             }
             if (field.formatting.formatId != null && !validId(field.formatting.formatId)) {
                 errors += "INVALID_FORMAT_ID"
