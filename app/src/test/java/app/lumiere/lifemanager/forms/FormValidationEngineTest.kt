@@ -121,6 +121,28 @@ class FormValidationEngineTest {
     }
 
     @Test
+    fun skipsNumericBoundsForMissingOptionalValue() {
+        val form = definition(listOf(
+            field(
+                "amount",
+                type = FormFieldType.CURRENCY,
+                rules = listOf(
+                    FormValidationRule(
+                        "amount.min", FormValidationCode.MIN_VALUE,
+                        parameters = mapOf("value" to "10")
+                    ),
+                    FormValidationRule(
+                        "amount.max", FormValidationCode.MAX_VALUE,
+                        parameters = mapOf("value" to "100")
+                    )
+                )
+            )
+        ))
+        val result = issues(FormValidationEngine.validate(form, mapOf("amount" to null)))
+        assertTrue(result.isEmpty())
+    }
+
+    @Test
     fun validatesExactDecimalBoundsWithoutFloatingPointRounding() {
         val form = definition(listOf(
             field(
