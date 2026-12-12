@@ -198,12 +198,27 @@ sealed interface FormContractValidation {
     data class Invalid(val reasons: List<String>) : FormContractValidation
 }
 
+sealed interface FormDefinitionValidation {
+    data class Valid(val snapshot: FormDefinition) : FormDefinitionValidation
+    data class Invalid(val reasons: List<String>) : FormDefinitionValidation
+}
+
 /**
  * Structural validation only. Valid does not authenticate a producer, grant permissions,
  * authorize submission, or prove that a module accepts the supplied values.
  */
 object FormDefinitionValidator {
-    fun validate(input: FormDefinition): FormContractValidation {
+    fun validate(input: FormDefinition): FormContractValidation =
+        when (val result = validateAndSnapshot(input)) {
+            is FormDefinitionValidation.Valid -> FormContractValidation.Valid
+            is FormDefinitionValidation.Invalid -> FormContractValidation.Invalid(result.reasons)
+        }
+
+    /**
+     * Preferred trust-boundary API: callers receive the exact immutable snapshot that was
+     * validated and must use this snapshot for all subsequent processing.
+     */
+    fun validateAndSnapshot(input: FormDefinition): FormDefinitionValidation {
         val definition = input.immutableSnapshot()
         val errors = linkedSetOf<String>()
         fun validId(value: String) = FORM_STABLE_ID.matches(value)
@@ -225,6 +240,16 @@ object FormDefinitionValidator {
         if (definition.validationRules.size > MAX_RULES) errors += "TOO_MANY_FORM_RULES"
         if (!validText(definition.submissionPolicy.purpose, MAX_DESCRIPTION_LENGTH)) {
             errors += "INVALID_SUBMISSION_PURPOSE"
+        }
+        if (!definition.security.requireStrongAuthenticationForL3 ||
+            !definition.security.clearL3OnBackground
+        ) errors += "L3_SECURITY_POLICY_WEAKENED"
+
+        fun privacyRank(level: FormPrivacyLevel) = when (level) {
+            FormPrivacyLevel.L0 -> 0
+            FormPrivacyLevel.L1 -> 1
+            FormPrivacyLevel.L2 -> 2
+            FormPrivacyLevel.L3 -> 3
         }
 
         if (definition.sections.map { it.sectionId }.distinct().size != definition.sections.size) {
@@ -251,8 +276,26 @@ object FormDefinitionValidator {
             if (field.description != null && !validText(field.description, MAX_DESCRIPTION_LENGTH)) {
                 errors += "INVALID_FIELD_DESCRIPTION"
             }
+            if (privacyRank(field.classification) < privacyRank(definition.security.defaultClassification)) {
+                errors += "FIELD_CLASSIFICATION_BELOW_DEFAULT"
+            }
+            if (field.formatting.formatId != null && !validId(field.formatting.formatId)) {
+                errors += "INVALID_FORMAT_ID"
+            }
+            if (field.formatting.attributes.size > 32 ||
+                field.formatting.attributes.any { (key, value) ->
+                    !validId(key) || value.isBlank() || value.codePointCount(0, value.length) > 256
+                }
+            ) errors += "INVALID_FORMATTING_ATTRIBUTES"
             if (field.initialValue != null && !accepts(field.type, field.initialValue)) {
                 errors += "INITIAL_VALUE_TYPE_MISMATCH"
+            }
+            if (field.initialValue is FormValue.Reference) {
+                val reference = field.initialValue
+                if (!validId(reference.providerId) ||
+                    !validId(reference.referenceType) ||
+                    !validText(reference.referenceId, 256)
+                ) errors += "INVALID_INITIAL_REFERENCE"
             }
             if (field.initialValue is FormValue.Selection) {
                 val selectedIds = field.initialValue.selectedIds
@@ -270,7 +313,7 @@ object FormDefinitionValidator {
                     errors += "REQUIRED_SELECTION_EMPTY"
                 }
             }
-            if (field.type in SELECTION_FIELD_TYPES && field.formatting.options.isEmpty()) {
+            if (field.type in OPTION_BACKED_SELECTION_TYPES && field.formatting.options.isEmpty()) {
                 errors += "SELECTION_OPTIONS_REQUIRED"
             }
             field.visibility?.let { visibility ->
@@ -291,6 +334,9 @@ object FormDefinitionValidator {
                     !validId(it.optionId) || !validText(it.label, MAX_FIELD_LABEL_LENGTH)
                 }
             ) errors += "INVALID_FIELD_OPTION"
+            if (field.formatting.options.size > MAX_OPTIONS ||
+                field.formatting.options.map { it.label }.distinct().size != field.formatting.options.size
+            ) errors += "INVALID_OR_DUPLICATE_FIELD_OPTION_LABEL"
             if (field.formatting.options.map { it.optionId }.distinct().size !=
                 field.formatting.options.size
             ) errors += "DUPLICATE_FIELD_OPTION_ID"
@@ -321,8 +367,8 @@ object FormDefinitionValidator {
             if (!validRuleParameters(rule)) errors += "INVALID_VALIDATION_RULE_PARAMETERS"
         }
 
-        return if (errors.isEmpty()) FormContractValidation.Valid
-        else FormContractValidation.Invalid(errors.toList())
+        return if (errors.isEmpty()) FormDefinitionValidation.Valid(definition)
+        else FormDefinitionValidation.Invalid(Collections.unmodifiableList(errors.toList()))
     }
 
     private val SELECTION_FIELD_TYPES = setOf(
@@ -331,6 +377,7 @@ object FormDefinitionValidator {
         FormFieldType.PRIORITY, FormFieldType.STATE, FormFieldType.CATEGORY,
         FormFieldType.TAGS
     )
+    private val OPTION_BACKED_SELECTION_TYPES = SELECTION_FIELD_TYPES - FormFieldType.TAGS
 
     private fun hasVisibilityCycle(dependencies: Map<String, String?>): Boolean {
         val visiting = mutableSetOf<String>()
@@ -357,7 +404,8 @@ object FormDefinitionValidator {
                 value.toIntOrNull()?.let { it >= 0 } == true
             FormValidationCode.MIN_VALUE, FormValidationCode.MAX_VALUE ->
                 runCatching { BigDecimal(value) }.isSuccess
-            FormValidationCode.PATTERN -> runCatching { Regex(value) }.isSuccess
+            FormValidationCode.PATTERN ->
+                value.length <= 256 && runCatching { Regex(value) }.isSuccess
             FormValidationCode.DATE_NOT_BEFORE, FormValidationCode.DATE_NOT_AFTER ->
                 runCatching { LocalDate.parse(value) }.isSuccess
         }
@@ -388,7 +436,11 @@ object FormDefinitionValidator {
         FormFieldType.TAGS -> value is FormValue.Selection
         FormFieldType.ATTACHMENT, FormFieldType.IMAGE, FormFieldType.DOCUMENT,
         FormFieldType.LOCATION, FormFieldType.CONTACT, FormFieldType.RELATION,
-        FormFieldType.REFERENCE -> value is FormValue.Reference
+        FormFieldType.REFERENCE -> value is FormValue.Reference &&
+            FORM_STABLE_ID.matches(value.providerId) &&
+            FORM_STABLE_ID.matches(value.referenceType) &&
+            value.referenceId.isNotBlank() &&
+            value.referenceId.codePointCount(0, value.referenceId.length) <= 256
         else -> value is FormValue.Text
     }
 }
