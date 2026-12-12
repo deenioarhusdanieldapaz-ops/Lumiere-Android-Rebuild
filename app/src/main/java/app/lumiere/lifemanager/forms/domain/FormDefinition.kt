@@ -546,8 +546,6 @@ object FormDefinitionValidator {
     }
 }
 
-}
-
 /** Result of deterministic presentation-mode selection; rejection never mutates the definition. */
 sealed interface FormModeSelection {
     data class Selected(val mode: FormMode) : FormModeSelection
