@@ -239,7 +239,7 @@ class FormDraftRepository(
     ).joinToString("|").toByteArray(StandardCharsets.UTF_8)
 
     private fun requireValidIdentifier(value: String) {
-        require(value.length in 1..128 && value.matches(Regex("[A-Za-z0-9_.:-]+")))
+        require(value.length in 1..128 && value.matches(Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")))
     }
 
     companion object {

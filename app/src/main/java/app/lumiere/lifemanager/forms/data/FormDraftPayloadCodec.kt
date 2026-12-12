@@ -153,6 +153,6 @@ object FormDraftPayloadCodec {
 
     private fun requireValidFieldId(fieldId: String) {
         require(fieldId.length in 1..MAX_FIELD_ID_LENGTH &&
-            fieldId.matches(Regex("[A-Za-z0-9_.:-]+")))
+            fieldId.matches(Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")))
     }
 }
