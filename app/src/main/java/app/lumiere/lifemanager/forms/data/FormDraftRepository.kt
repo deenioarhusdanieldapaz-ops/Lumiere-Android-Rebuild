@@ -49,6 +49,7 @@ class FormDraftRepository(
         requireValidIdentifier(formId)
         require(schemaVersion >= 1)
         val now = clock()
+        val payloadBytes = FormDraftPayloadCodec.encode(payload)
         require(
             expiresAtEpochMillis > now &&
                 expiresAtEpochMillis <= now + MAX_LIFETIME_MILLIS
@@ -72,6 +73,9 @@ class FormDraftRepository(
             require(existing.moduleId == moduleId && existing.formId == formId) {
                 "A identidade do rascunho não pode ser alterada."
             }
+            require(existing.schemaVersion == schemaVersion) {
+                "A versão do esquema do rascunho não pode mudar sem migração explícita."
+            }
         }
 
         val key = if (existing == null) {
@@ -79,7 +83,6 @@ class FormDraftRepository(
         } else {
             keyRotationManager.getDataKey(existing.keyId, KEY_PURPOSE)
         }
-        val payloadBytes = FormDraftPayloadCodec.encode(payload)
         val payloadFormatVersion = FormDraftPayloadCodec.FORMAT_VERSION
         val createdAt = existing?.createdAtEpochMillis ?: now
         val context = authenticatedContext(
