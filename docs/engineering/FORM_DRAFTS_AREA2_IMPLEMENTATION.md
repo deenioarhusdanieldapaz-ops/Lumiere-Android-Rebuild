@@ -26,7 +26,7 @@ Se a versão do esquema não corresponder à versão solicitada, o repositório 
 
 ## Ciclo de vida
 
-Estados persistidos: ACTIVE, EXPIRED e SUBMITTED. A expiração atualiza o estado e não elimina o registo. O descarte só ocorre através da operação explícita. A transição para SUBMITTED exige confirmação explícita de persistência pelo módulo proprietário; guardar ou recuperar um rascunho nunca submete automaticamente.
+Estados persistidos: ACTIVE, EXPIRED e SUBMITTED. A expiração atualiza o estado e não elimina o registo. O descarte só ocorre através da operação explícita. A leitura, submissão DAO e descarte explícito são agora condicionados simultaneamente por draftId, moduleId e formId; uma identidade divergente não revela nem altera o rascunho. A API de conclusão SUBMITTED por repositório foi retirada nesta etapa: o contrato de recibo de persistência não pode ser emitido com segurança enquanto os módulos proprietários ainda não têm pontos de integração definidos. Guardar ou recuperar um rascunho nunca submete automaticamente.
 
 ## Backups
 
@@ -39,9 +39,16 @@ O backup da base não contém a master key do Android Keystore. A recuperação 
 - Codec: round-trip de valores tipados, precisão decimal e preservação de campos desconhecidos.
 - CryptoEngine: contexto autenticado impede reutilização de ciphertext com outro ID/versão.
 - Gestão de chaves: recuperação por ID/finalidade, preservação após rotação e provisionamento inicial condicionado à ausência de histórico.
-- DAO: persistência, expiração, submissão explícita e descarte.
+- DAO: persistência, expiração e isolamento de leitura/submissão/descarte por módulo e formulário.
 - Room: migração 9→10, colunas/índices e preservação de dados existentes.
 - Backup: aceitação de v9 e restauro com migração para v10, mantendo os testes de rollback existentes.
+
+## Pendências técnicas verificadas
+
+- O schema 10 versionado ainda contém `identityHash` provisório (`pending-room-export`). Só a execução do processador Room/KSP pode gerar o hash real; este ficheiro não deve ser preenchido manualmente.
+- O repositório não tem ainda uma API de conclusão SUBMITTED: falta definir um recibo/capability emitido pelo módulo proprietário após persistência confirmada. A API anterior baseada em Boolean foi removida para não aceitar uma confirmação arbitrária.
+- Ainda não existem testes de integração do FormDraftRepository para save/load cifrado, divergência de AAD/metadados, falha de persistência e lifecycle completo.
+- A construção/wiring de produção de KeyRotationManager e FormDraftRepository continua por integrar num ponto de composição da aplicação.
 
 ## Limites
 
