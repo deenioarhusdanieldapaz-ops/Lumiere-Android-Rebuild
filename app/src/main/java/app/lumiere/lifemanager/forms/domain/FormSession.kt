@@ -75,7 +75,10 @@ class FormSessionSnapshot internal constructor(
     val schemaVersion: Int,
     val mode: FormMode,
     val sectionCount: Int,
-    val status: FormSessionStatus,\n    val submissionOutcome: FormSubmissionOutcome = FormSubmissionOutcome.NONE,\n    val currentSectionIndex: Int,
+    val status: FormSessionStatus,
+    val submissionOutcome: FormSubmissionOutcome = FormSubmissionOutcome.NONE,
+    val accessDeniedCode: String? = null,
+    val currentSectionIndex: Int,
     values: Map<String, FormValue?>,
     issues: List<FormSessionIssue>,
     val failureCode: String? = null
@@ -85,7 +88,10 @@ class FormSessionSnapshot internal constructor(
         Collections.unmodifiableList(ArrayList(issues))
 
     internal fun changed(
-        status: FormSessionStatus = this.status,\n        submissionOutcome: FormSubmissionOutcome = this.submissionOutcome,\n        currentSectionIndex: Int = this.currentSectionIndex,
+        status: FormSessionStatus = this.status,
+        submissionOutcome: FormSubmissionOutcome = this.submissionOutcome,
+        accessDeniedCode: String? = this.accessDeniedCode,
+        currentSectionIndex: Int = this.currentSectionIndex,
         values: Map<String, FormValue?> = this.values,
         issues: List<FormSessionIssue> = this.issues,
         failureCode: String? = this.failureCode
@@ -95,7 +101,10 @@ class FormSessionSnapshot internal constructor(
         schemaVersion = schemaVersion,
         mode = mode,
         sectionCount = sectionCount,
-        status = status,\n        submissionOutcome = submissionOutcome,\n        currentSectionIndex = currentSectionIndex,
+        status = status,
+        submissionOutcome = submissionOutcome,
+        accessDeniedCode = accessDeniedCode,
+        currentSectionIndex = currentSectionIndex,
         values = values,
         issues = issues,
         failureCode = failureCode
@@ -377,6 +386,7 @@ object FormSessionStateMachine {
                     accept(
                         session.changed(
                             status = FormSessionStatus.ACCESS_DENIED,
+                            accessDeniedCode = event.code,
                             failureCode = event.code
                         )
                     )
