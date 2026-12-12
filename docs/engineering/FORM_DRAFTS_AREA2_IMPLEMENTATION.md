@@ -14,7 +14,7 @@ A tabela `form_drafts` é adicionada pela migração aditiva Room 9→10, com í
 
 Os rascunhos usam o mecanismo existente `KeyRotationManager` e envelopes persistidos em `security_keys`, com finalidade exclusiva `form_drafts`. A DEK é recuperada pelo identificador e a finalidade é verificada antes do unwrap. A rotação existente continua a reproteger o envelope sem substituir a DEK.
 
-O `CryptoEngine` mantém compatibilidade com chamadas anteriores e aceita contexto autenticado adicional. O repositório vincula o ciphertext ao ID do rascunho, módulo, formulário, versão do esquema, versão do payload e classificação de privacidade.
+O `CryptoEngine` mantém compatibilidade com chamadas anteriores e aceita contexto autenticado adicional. O repositório vincula o ciphertext ao ID do rascunho, módulo, formulário, versão do esquema, versão do payload, classificação, modo e datas de criação/expiração; uma alteração desses metadados invalida a autenticação.
 
 A chave mestra inicial só é criada na primeira utilização quando não existem envelopes nem registos de rotação. Se houver histórico e a chave mestra estiver ausente, a operação falha fechada; não é criada uma chave substituta.
 

@@ -494,6 +494,9 @@ class DatabaseBackupManagerInstrumentedTest {
     fun versionNineBackupRestoresThroughMigrationToVersionTen() = runBlocking {
         val actionId = "backup-v9-migration-${java.util.UUID.randomUUID()}"
         val legacyFile = temporaryFile("legacy-v9-backup")
+        val baseline = backupManager.createBackup(
+            "baseline-v9-migration-${java.util.UUID.randomUUID()}"
+        )
 
         try {
             LegacyDatabaseSchemaV9.create(legacyFile, actionId)
@@ -513,12 +516,9 @@ class DatabaseBackupManagerInstrumentedTest {
             assertEquals("LEGACY_STATE", restored.second)
             assertTrue("A tabela form_drafts não foi criada pela migração.", restored.third)
         } finally {
-            lifecycleManager.withOperation { session ->
-                session.database.openHelper.writableDatabase.execSQL(
-                    "DELETE FROM action_states WHERE actionId = ?",
-                    arrayOf(actionId)
-                )
-            }
+            // Restabelece a base partilhada pelos restantes testes instrumentados.
+            backupManager.restoreBackup(baseline.file)
+            baseline.file.delete()
             legacyFile.delete()
         }
     }
