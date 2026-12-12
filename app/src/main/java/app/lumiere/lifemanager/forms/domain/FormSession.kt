@@ -30,6 +30,7 @@ class FormSessionSnapshot internal constructor(
     val moduleId: String,
     val schemaVersion: Int,
     val mode: FormMode,
+    val sectionCount: Int,
     val status: FormSessionStatus,
     val currentSectionIndex: Int,
     values: Map<String, FormValue?>,
@@ -51,6 +52,7 @@ class FormSessionSnapshot internal constructor(
         moduleId = moduleId,
         schemaVersion = schemaVersion,
         mode = mode,
+        sectionCount = sectionCount,
         status = status,
         currentSectionIndex = currentSectionIndex,
         values = values,
@@ -130,6 +132,7 @@ object FormSessionStateMachine {
                 moduleId = snapshot.moduleId,
                 schemaVersion = snapshot.schemaVersion,
                 mode = mode,
+                sectionCount = snapshot.sections.size,
                 status = FormSessionStatus.INITIALIZING,
                 currentSectionIndex = 0,
                 values = initialValues,
@@ -349,14 +352,3 @@ object FormSessionStateMachine {
         FormSessionStatus.CANCELLED
     )
 }
-
-private val FormSessionSnapshot.sectionCount: Int
-    get() = when (mode) {
-        FormMode.QUICK, FormMode.FULL -> 1
-        FormMode.MULTI_STEP -> multiStepSectionCount
-    }
-
-/**
- * The selected mode alone does not carry the definition's section count. This private
- * extension is replaced by the count retained in the session snapshot.
- */
