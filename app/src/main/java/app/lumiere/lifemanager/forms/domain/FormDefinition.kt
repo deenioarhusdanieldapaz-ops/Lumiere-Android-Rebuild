@@ -366,6 +366,22 @@ object FormDefinitionValidator {
             }
             if (!validRuleParameters(rule)) errors += "INVALID_VALIDATION_RULE_PARAMETERS"
         }
+        definition.fields.forEach { field ->
+            field.validationRules.forEach { rule ->
+                val target = rule.targetFieldId ?: field.fieldId
+                val targetField = definition.fields.firstOrNull { it.fieldId == target }
+                if (targetField != null && !isRuleCompatible(targetField.type, rule.code)) {
+                    errors += "VALIDATION_RULE_TYPE_MISMATCH"
+                }
+            }
+        }
+        definition.validationRules.forEach { rule ->
+            val target = rule.targetFieldId
+            val targetField = target?.let { id -> definition.fields.firstOrNull { it.fieldId == id } }
+            if (target == null || (targetField != null && !isRuleCompatible(targetField.type, rule.code))) {
+                errors += "VALIDATION_RULE_TYPE_MISMATCH"
+            }
+        }
 
         return if (errors.isEmpty()) FormDefinitionValidation.Valid(definition)
         else FormDefinitionValidation.Invalid(Collections.unmodifiableList(errors.toList()))
@@ -393,6 +409,25 @@ object FormDefinitionValidator {
             return false
         }
         return dependencies.keys.any(::visit)
+    }
+
+    private fun isRuleCompatible(type: FormFieldType, code: FormValidationCode): Boolean = when (code) {
+        FormValidationCode.MIN_LENGTH, FormValidationCode.MAX_LENGTH, FormValidationCode.PATTERN ->
+            type in setOf(
+                FormFieldType.SHORT_TEXT, FormFieldType.LONG_TEXT, FormFieldType.FORMATTED_TEXT,
+                FormFieldType.SEARCH, FormFieldType.NOTE, FormFieldType.PERSONAL_DOCUMENT,
+                FormFieldType.CREDENTIAL, FormFieldType.PRIVATE_INFORMATION,
+                FormFieldType.CRITICAL_INFORMATION
+            )
+        FormValidationCode.MIN_VALUE, FormValidationCode.MAX_VALUE ->
+            type in setOf(
+                FormFieldType.INTEGER, FormFieldType.DECIMAL, FormFieldType.CURRENCY,
+                FormFieldType.PERCENTAGE, FormFieldType.QUANTITY, FormFieldType.FINANCIAL
+            )
+        FormValidationCode.MIN_SELECTIONS, FormValidationCode.MAX_SELECTIONS ->
+            type in SELECTION_FIELD_TYPES
+        FormValidationCode.DATE_NOT_BEFORE, FormValidationCode.DATE_NOT_AFTER ->
+            type == FormFieldType.DATE
     }
 
     private fun validRuleParameters(rule: FormValidationRule): Boolean {
