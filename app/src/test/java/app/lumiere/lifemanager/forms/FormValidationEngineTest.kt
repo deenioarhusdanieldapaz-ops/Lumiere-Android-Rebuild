@@ -1,0 +1,246 @@
+package app.lumiere.lifemanager.forms
+
+import app.lumiere.lifemanager.forms.domain.FormDefinition
+import app.lumiere.lifemanager.forms.domain.FormFieldDefinition
+import app.lumiere.lifemanager.forms.domain.FormFieldType
+import app.lumiere.lifemanager.forms.domain.FormModePolicy
+import app.lumiere.lifemanager.forms.domain.FormPrivacyLevel
+import app.lumiere.lifemanager.forms.domain.FormRelationalOperator
+import app.lumiere.lifemanager.forms.domain.FormRelationalRule
+import app.lumiere.lifemanager.forms.domain.FormSectionDefinition
+import app.lumiere.lifemanager.forms.domain.FormSecurityPolicy
+import app.lumiere.lifemanager.forms.domain.FormSessionCreation
+import app.lumiere.lifemanager.forms.domain.FormSessionEvent
+import app.lumiere.lifemanager.forms.domain.FormSessionStateMachine
+import app.lumiere.lifemanager.forms.domain.FormSessionStatus
+import app.lumiere.lifemanager.forms.domain.FormSubmissionMode
+import app.lumiere.lifemanager.forms.domain.FormSubmissionPolicy
+import app.lumiere.lifemanager.forms.domain.FormValidationCode
+import app.lumiere.lifemanager.forms.domain.FormValidationEngine
+import app.lumiere.lifemanager.forms.domain.FormValidationResult
+import app.lumiere.lifemanager.forms.domain.FormValidationRule
+import app.lumiere.lifemanager.forms.domain.FormValidationSessionResult
+import app.lumiere.lifemanager.forms.domain.FormValue
+import app.lumiere.lifemanager.forms.domain.FormVisibilityOperator
+import app.lumiere.lifemanager.forms.domain.FormVisibilityRule
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FormValidationEngineTest {
+    private fun field(
+        id: String,
+        type: FormFieldType = FormFieldType.SHORT_TEXT,
+        required: Boolean = false,
+        classification: FormPrivacyLevel = FormPrivacyLevel.L1,
+        rules: List<FormValidationRule> = emptyList(),
+        visibility: FormVisibilityRule? = null
+    ) = FormFieldDefinition(
+        fieldId = id,
+        sectionId = "main",
+        type = type,
+        label = id,
+        classification = classification,
+        required = required,
+        validationRules = rules,
+        visibility = visibility
+    )
+
+    private fun definition(
+        fields: List<FormFieldDefinition>,
+        relational: List<FormRelationalRule> = emptyList(),
+        rules: List<FormValidationRule> = emptyList()
+    ) = FormDefinition(
+        formId = "test.form",
+        moduleId = "test",
+        schemaVersion = 1,
+        modePolicy = FormModePolicy.AUTOMATIC,
+        title = "Teste",
+        sections = listOf(FormSectionDefinition("main", "Principal", 0)),
+        fields = fields,
+        validationRules = rules,
+        security = FormSecurityPolicy(),
+        submissionPolicy = FormSubmissionPolicy(FormSubmissionMode.STRICT, "Validar formulário"),
+        relationalRules = relational
+    )
+
+    private fun issues(result: FormValidationResult): List<app.lumiere.lifemanager.forms.domain.FormSessionIssue> {
+        assertTrue(result is FormValidationResult.Completed)
+        return (result as FormValidationResult.Completed).issues
+    }
+
+    @Test
+    fun reportsRequiredAndTextLengthErrorsWithoutReturningValue() {
+        val secret = "private-value-should-not-appear"
+        val form = definition(listOf(
+            field("name", required = true),
+            field(
+                "secret",
+                type = FormFieldType.PRIVATE_INFORMATION,
+                classification = FormPrivacyLevel.L3,
+                rules = listOf(FormValidationRule(
+                    "secret.min", FormValidationCode.MIN_LENGTH, parameters = mapOf("value" to "10")
+                ))
+            )
+        ))
+        val result = issues(FormValidationEngine.validate(
+            form, mapOf("name" to FormValue.Text(""), "secret" to FormValue.Text("x"))
+        ))
+        assertEquals(setOf("REQUIRED", "MIN_LENGTH"), result.map { it.code }.toSet())
+        assertFalse(result.toString().contains(secret))
+        assertFalse(result.toString().contains("x"))
+    }
+
+    @Test
+    fun validatesExactDecimalBoundsWithoutFloatingPointRounding() {
+        val form = definition(listOf(
+            field(
+                "amount",
+                type = FormFieldType.CURRENCY,
+                rules = listOf(FormValidationRule(
+                    "amount.min", FormValidationCode.MIN_VALUE,
+                    parameters = mapOf("value" to "1.0000000000000000002")
+                ))
+            )
+        ))
+        val result = issues(FormValidationEngine.validate(
+            form, mapOf("amount" to FormValue.Decimal("1.0000000000000000001"))
+        ))
+        assertEquals("MIN_VALUE", result.single().code)
+    }
+
+    @Test
+    fun validatesPatternAndMaximumTextLength() {
+        val form = definition(listOf(
+            field("code", rules = listOf(
+                FormValidationRule("code.pattern", FormValidationCode.PATTERN, parameters = mapOf("value" to "[A-Z]{3}")),
+                FormValidationRule("code.max", FormValidationCode.MAX_LENGTH, parameters = mapOf("value" to "3"))
+            ))
+        ))
+        val result = issues(FormValidationEngine.validate(form, mapOf("code" to FormValue.Text("ab12"))))
+        assertEquals(setOf("PATTERN", "MAX_LENGTH"), result.map { it.code }.toSet())
+    }
+
+    @Test
+    fun validatesDateOrderingBetweenFields() {
+        val form = definition(
+            listOf(field("start", FormFieldType.DATE), field("end", FormFieldType.DATE)),
+            relational = listOf(FormRelationalRule(
+                ruleId = "date.order",
+                sourceFieldId = "start",
+                operator = FormRelationalOperator.LESS_THAN,
+                targetFieldId = "end",
+                code = "DATE_ORDER"
+            ))
+        )
+        val result = issues(FormValidationEngine.validate(form, mapOf(
+            "start" to FormValue.DateValue("2026-12-20"),
+            "end" to FormValue.DateValue("2026-12-10")
+        )))
+        assertEquals(listOf("end" to "DATE_ORDER"), result.map { it.fieldId to it.code })
+    }
+
+    @Test
+    fun conditionalRequirednessActivatesOnlyWhenConditionMatches() {
+        val form = definition(
+            listOf(field("category"), field("reason", FormFieldType.LONG_TEXT)),
+            relational = listOf(FormRelationalRule(
+                ruleId = "reason.when.other",
+                sourceFieldId = "category",
+                operator = FormRelationalOperator.REQUIRED_IF_EQUALS,
+                targetFieldId = "reason",
+                expectedValue = FormValue.Text("OTHER"),
+                code = "REASON_REQUIRED"
+            ))
+        )
+        val missing = issues(FormValidationEngine.validate(form, mapOf(
+            "category" to FormValue.Text("OTHER")
+        )))
+        assertEquals("REASON_REQUIRED", missing.single().code)
+
+        val notApplicable = issues(FormValidationEngine.validate(form, mapOf(
+            "category" to FormValue.Text("FOOD")
+        )))
+        assertTrue(notApplicable.isEmpty())
+    }
+
+    @Test
+    fun hiddenRequiredFieldIsNotValidatedUntilVisible() {
+        val form = definition(listOf(
+            field("enabled", FormFieldType.TOGGLE),
+            field(
+                "details",
+                type = FormFieldType.LONG_TEXT,
+                required = true,
+                visibility = FormVisibilityRule("enabled", FormVisibilityOperator.EQUALS, "true")
+            )
+        ))
+        val hidden = issues(FormValidationEngine.validate(form, mapOf(
+            "enabled" to FormValue.BooleanValue(false)
+        )))
+        assertTrue(hidden.isEmpty())
+        val visible = issues(FormValidationEngine.validate(form, mapOf(
+            "enabled" to FormValue.BooleanValue(true)
+        )))
+        assertEquals("REQUIRED", visible.single().code)
+    }
+
+    @Test
+    fun rejectsUnknownAndWronglyTypedValuesAtBoundary() {
+        val form = definition(listOf(field("amount", FormFieldType.CURRENCY)))
+        val unknown = FormValidationEngine.validate(form, mapOf("other" to FormValue.Text("x")))
+        assertEquals(
+            listOf("UNKNOWN_VALUE_FIELD_ID"),
+            (unknown as FormValidationResult.Rejected).reasons
+        )
+        val wrongType = FormValidationEngine.validate(form, mapOf("amount" to FormValue.Text("10")))
+        assertEquals(
+            listOf("FIELD_VALUE_TYPE_MISMATCH"),
+            (wrongType as FormValidationResult.Rejected).reasons
+        )
+    }
+
+    @Test
+    fun invalidDefinitionIsRejectedBeforeValuesAreProcessed() {
+        val invalid = definition(
+            listOf(field("start", FormFieldType.DATE)),
+            relational = listOf(FormRelationalRule(
+                "unknown.target", "start", FormRelationalOperator.LESS_THAN,
+                "missing", code = "DATE_ORDER"
+            ))
+        )
+        val result = FormValidationEngine.validate(invalid, emptyMap())
+        assertTrue(result is FormValidationResult.Rejected)
+        assertTrue((result as FormValidationResult.Rejected).reasons.contains("UNKNOWN_RELATIONAL_TARGET_FIELD"))
+    }
+
+    @Test
+    fun validationFlowsThroughSessionStateMachine() {
+        val form = definition(listOf(field("name", required = true)))
+        val created = FormSessionStateMachine.create(form) as FormSessionCreation.Created
+        val editing = (FormSessionStateMachine.transition(
+            created.session, FormSessionEvent.InitializationCompleted
+        ) as app.lumiere.lifeManager.forms.domain.FormSessionTransition.Accepted)
+        val result = FormValidationEngine.validateSession(form, editing.session)
+        assertTrue(result is FormValidationSessionResult.Completed)
+        val validated = (result as FormValidationSessionResult.Completed).session
+        assertEquals(FormSessionStatus.VALIDATION_FAILED, validated.status)
+        assertEquals("REQUIRED", validated.issues.single().code)
+    }
+
+    @Test
+    fun successfulSessionValidationMovesToReadyToSubmit() {
+        val form = definition(listOf(field("name", required = true)))
+        val created = FormSessionStateMachine.create(form) as FormSessionCreation.Created
+        val initialized = (FormSessionStateMachine.transition(
+            created.session, FormSessionEvent.InitializationCompleted
+        ) as app.lumiere.lifemanager.forms.domain.FormSessionTransition.Accepted).session
+        val changed = (FormSessionStateMachine.transition(
+            initialized, FormSessionEvent.FieldValueChanged("name", FormValue.Text("Ana"))
+        ) as app.lumiere.lifemanager.forms.domain.FormSessionTransition.Accepted).session
+        val result = FormValidationEngine.validateSession(form, changed) as FormValidationSessionResult.Completed
+        assertEquals(FormSessionStatus.READY_TO_SUBMIT, result.session.status)
+        assertTrue(result.issues.isEmpty())
+    }
+}
