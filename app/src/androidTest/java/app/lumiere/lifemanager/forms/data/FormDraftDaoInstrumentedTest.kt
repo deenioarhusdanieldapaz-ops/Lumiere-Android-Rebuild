@@ -51,12 +51,15 @@ class FormDraftDaoInstrumentedTest {
             status = "ACTIVE"
         )
         dao.save(entity)
-        assertEquals(entity.draftId, dao.findById("draft-1")?.draftId)
+        assertEquals(entity.draftId, dao.findByIdentity("draft-1", "module-a", "form-a")?.draftId)
+        assertTrue(dao.findByIdentity("draft-1", "module-b", "form-a") == null)
+        assertTrue(dao.findByIdentity("draft-1", "module-a", "form-b") == null)
         assertEquals(1, dao.expireDue(201L))
-        assertEquals("EXPIRED", dao.findById("draft-1")?.status)
-        assertEquals(0, dao.markSubmitted("draft-1", 202L))
-        assertEquals(1, dao.deleteExplicitly("draft-1"))
-        assertTrue(dao.findById("draft-1") == null)
+        assertEquals("EXPIRED", dao.findByIdentity("draft-1", "module-a", "form-a")?.status)
+        assertEquals(0, dao.markSubmitted("draft-1", "module-b", "form-a", 202L))
+        assertEquals(0, dao.deleteExplicitly("draft-1", "module-b", "form-a"))
+        assertEquals(1, dao.deleteExplicitly("draft-1", "module-a", "form-a"))
+        assertTrue(dao.findByIdentity("draft-1", "module-a", "form-a") == null)
     }
 
     @Test
@@ -79,8 +82,10 @@ class FormDraftDaoInstrumentedTest {
                 status = "ACTIVE"
             )
         )
-        assertEquals(1, dao.markSubmitted("draft-2", 300L))
-        assertEquals("SUBMITTED", dao.findById("draft-2")?.status)
-        assertEquals(0, dao.markSubmitted("draft-2", 301L))
+        assertEquals(0, dao.markSubmitted("draft-2", "module-b", "form-a", 300L))
+        assertEquals("ACTIVE", dao.findByIdentity("draft-2", "module-a", "form-a")?.status)
+        assertEquals(1, dao.markSubmitted("draft-2", "module-a", "form-a", 301L))
+        assertEquals("SUBMITTED", dao.findByIdentity("draft-2", "module-a", "form-a")?.status)
+        assertEquals(0, dao.markSubmitted("draft-2", "module-a", "form-a", 302L))
     }
 }
