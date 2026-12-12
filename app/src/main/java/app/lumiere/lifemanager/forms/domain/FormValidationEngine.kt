@@ -215,7 +215,7 @@ object FormValidationEngine {
                 if (!Regex(parameter).matches(it)) "PATTERN" else null
             }
             FormValidationCode.MIN_VALUE, FormValidationCode.MAX_VALUE -> {
-                val number = number(value) ?: return null
+                val number = number(value ?: return null) ?: return null
                 val bound = BigDecimal(parameter)
                 if (rule.code == FormValidationCode.MIN_VALUE && number < bound) "MIN_VALUE"
                 else if (rule.code == FormValidationCode.MAX_VALUE && number > bound) "MAX_VALUE"
