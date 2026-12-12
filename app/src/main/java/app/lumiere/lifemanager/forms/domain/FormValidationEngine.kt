@@ -146,6 +146,13 @@ object FormValidationEngine {
             return FormValidationSessionResult.Rejected(checked.reasons)
         }
         val safeDefinition = (checked as FormDefinitionValidation.Valid).snapshot
+        val selectedMode = FormModeSelector.select(safeDefinition)
+        if (selectedMode !is FormModeSelection.Selected || selectedMode.mode != session.mode) {
+            return FormValidationSessionResult.Rejected(listOf("FORM_SESSION_MODE_MISMATCH"))
+        }
+        if (session.values.keys != safeDefinition.fields.map { it.fieldId }.toSet()) {
+            return FormValidationSessionResult.Rejected(listOf("FORM_SESSION_FIELDS_MISMATCH"))
+        }
         val started = FormSessionStateMachine.transition(session, FormSessionEvent.ValidationStarted)
         if (started is FormSessionTransition.Rejected) {
             return FormValidationSessionResult.Rejected(listOf(started.reason))
