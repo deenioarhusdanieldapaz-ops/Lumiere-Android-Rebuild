@@ -5,6 +5,49 @@ import java.util.LinkedHashMap
 
 private val FORM_SESSION_CODE = Regex("[A-Z][A-Z0-9_]{0,63}")
 private const val MAX_SESSION_ISSUES = 512
+private const val MAX_SESSION_TEXT_CODE_POINTS = 16_384
+private const val MAX_SESSION_DECIMAL_LENGTH = 256
+private const val MAX_SESSION_SELECTION_ITEMS = 128
+private const val MAX_SESSION_REFERENCE_LENGTH = 256
+private val FORM_SESSION_VALUE_ID = Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+
+private fun isBoundedSessionValue(value: FormValue?): Boolean = when (value) {
+    null, is FormValue.Integer, is FormValue.BooleanValue -> true
+    is FormValue.Text ->
+        value.value.codePointCount(0, value.value.length) <= MAX_SESSION_TEXT_CODE_POINTS
+    is FormValue.Decimal ->
+        value.exactValue.length <= MAX_SESSION_DECIMAL_LENGTH &&
+            runCatching { java.math.BigDecimal(value.exactValue) }.isSuccess
+    is FormValue.DateValue -> value.isoDate.length <= 64
+    is FormValue.TimeValue -> value.isoTime.length <= 64
+    is FormValue.DateTimeValue -> value.isoDateTime.length <= 64
+    is FormValue.DateTimeIntervalValue ->
+        value.start.length <= 64 && value.end.length <= 64
+    is FormValue.DurationValue ->
+        value.seconds >= 0 && value.nanos in 0..999_999_999
+    is FormValue.FrequencyValue -> value.intervalCount > 0
+    is FormValue.Selection ->
+        value.selectedIds.size <= MAX_SESSION_SELECTION_ITEMS &&
+            value.selectedIds.all(FORM_SESSION_VALUE_ID::matches) &&
+            value.selectedIds.distinct().size == value.selectedIds.size
+    is FormValue.Reference ->
+        FORM_SESSION_VALUE_ID.matches(value.providerId) &&
+            FORM_SESSION_VALUE_ID.matches(value.referenceType) &&
+            value.referenceId.isNotBlank() &&
+            value.referenceId.length <= MAX_SESSION_REFERENCE_LENGTH
+}
+
+/**
+ * Tracks the durable submission independently from visual/access status. This is necessary
+ * when access is revoked while the owning module still has an operation in flight.
+ */
+enum class FormSubmissionOutcome {
+    NONE,
+    IN_FLIGHT,
+    PERSISTED,
+    FAILED,
+    CONFLICT
+}
 
 enum class FormSessionStatus {
     INITIALIZING,
@@ -32,8 +75,7 @@ class FormSessionSnapshot internal constructor(
     val schemaVersion: Int,
     val mode: FormMode,
     val sectionCount: Int,
-    val status: FormSessionStatus,
-    val currentSectionIndex: Int,
+    val status: FormSessionStatus,\n    val submissionOutcome: FormSubmissionOutcome = FormSubmissionOutcome.NONE,\n    val currentSectionIndex: Int,
     values: Map<String, FormValue?>,
     issues: List<FormSessionIssue>,
     val failureCode: String? = null
@@ -43,8 +85,7 @@ class FormSessionSnapshot internal constructor(
         Collections.unmodifiableList(ArrayList(issues))
 
     internal fun changed(
-        status: FormSessionStatus = this.status,
-        currentSectionIndex: Int = this.currentSectionIndex,
+        status: FormSessionStatus = this.status,\n        submissionOutcome: FormSubmissionOutcome = this.submissionOutcome,\n        currentSectionIndex: Int = this.currentSectionIndex,
         values: Map<String, FormValue?> = this.values,
         issues: List<FormSessionIssue> = this.issues,
         failureCode: String? = this.failureCode
@@ -54,8 +95,7 @@ class FormSessionSnapshot internal constructor(
         schemaVersion = schemaVersion,
         mode = mode,
         sectionCount = sectionCount,
-        status = status,
-        currentSectionIndex = currentSectionIndex,
+        status = status,\n        submissionOutcome = submissionOutcome,\n        currentSectionIndex = currentSectionIndex,
         values = values,
         issues = issues,
         failureCode = failureCode
@@ -163,6 +203,8 @@ object FormSessionStateMachine {
                     reject("FIELD_EDIT_NOT_ALLOWED")
                 } else if (event.fieldId !in session.values) {
                     reject("UNKNOWN_FIELD_ID")
+                } else if (!isBoundedSessionValue(event.value)) {
+                    reject("FIELD_VALUE_OUT_OF_BOUNDS")
                 } else {
                     val updatedValues = LinkedHashMap(session.values)
                     updatedValues[event.fieldId] = event.value
@@ -257,27 +299,48 @@ object FormSessionStateMachine {
                 if (session.status != FormSessionStatus.READY_TO_SUBMIT) {
                     reject("SUBMISSION_REQUIRES_VALIDATED_SESSION")
                 } else {
-                    accept(session.changed(status = FormSessionStatus.SUBMITTING))
+                    accept(
+                        session.changed(
+                            status = FormSessionStatus.SUBMITTING,
+                            submissionOutcome = FormSubmissionOutcome.IN_FLIGHT
+                        )
+                    )
                 }
             }
 
             FormSessionEvent.PersistenceConfirmed -> {
-                if (session.status != FormSessionStatus.SUBMITTING) {
+                if (!session.hasSubmissionInFlight()) {
                     reject("PERSISTENCE_CONFIRMATION_NOT_EXPECTED")
                 } else {
-                    accept(session.changed(status = FormSessionStatus.SUBMITTED))
+                    val accessWasRevoked = session.status == FormSessionStatus.ACCESS_DENIED
+                    accept(
+                        session.changed(
+                            status = if (accessWasRevoked) {
+                                FormSessionStatus.ACCESS_DENIED
+                            } else {
+                                FormSessionStatus.SUBMITTED
+                            },
+                            submissionOutcome = FormSubmissionOutcome.PERSISTED
+                        )
+                    )
                 }
             }
 
             is FormSessionEvent.SubmissionFailed -> {
-                if (session.status != FormSessionStatus.SUBMITTING ||
+                if (!session.hasSubmissionInFlight() ||
                     !FORM_SESSION_CODE.matches(event.code)
                 ) {
                     reject("INVALID_SUBMISSION_FAILURE")
                 } else {
+                    val accessWasRevoked = session.status == FormSessionStatus.ACCESS_DENIED
                     accept(
                         session.changed(
-                            status = FormSessionStatus.SUBMISSION_FAILED,
+                            status = if (accessWasRevoked) {
+                                FormSessionStatus.ACCESS_DENIED
+                            } else {
+                                FormSessionStatus.SUBMISSION_FAILED
+                            },
+                            submissionOutcome = FormSubmissionOutcome.FAILED,
                             failureCode = event.code
                         )
                     )
@@ -285,14 +348,20 @@ object FormSessionStateMachine {
             }
 
             is FormSessionEvent.ConflictDetected -> {
-                if (session.status != FormSessionStatus.SUBMITTING ||
+                if (!session.hasSubmissionInFlight() ||
                     !FORM_SESSION_CODE.matches(event.code)
                 ) {
                     reject("INVALID_CONFLICT")
                 } else {
+                    val accessWasRevoked = session.status == FormSessionStatus.ACCESS_DENIED
                     accept(
                         session.changed(
-                            status = FormSessionStatus.CONFLICT,
+                            status = if (accessWasRevoked) {
+                                FormSessionStatus.ACCESS_DENIED
+                            } else {
+                                FormSessionStatus.CONFLICT
+                            },
+                            submissionOutcome = FormSubmissionOutcome.CONFLICT,
                             failureCode = event.code
                         )
                     )
@@ -339,6 +408,10 @@ object FormSessionStateMachine {
             }
         }
     }
+
+    private fun FormSessionSnapshot.hasSubmissionInFlight(): Boolean =
+        submissionOutcome == FormSubmissionOutcome.IN_FLIGHT &&
+            status in setOf(FormSessionStatus.SUBMITTING, FormSessionStatus.ACCESS_DENIED)
 
     private val EDITABLE_STATUSES = setOf(
         FormSessionStatus.EDITING,
