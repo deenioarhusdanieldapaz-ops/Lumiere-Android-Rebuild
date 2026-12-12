@@ -1,0 +1,270 @@
+package app.lumiere.lifemanager.forms
+
+import app.lumiere.lifemanager.forms.domain.FormDefinition
+import app.lumiere.lifemanager.forms.domain.FormFieldDefinition
+import app.lumiere.lifemanager.forms.domain.FormFieldType
+import app.lumiere.lifemanager.forms.domain.FormMode
+import app.lumiere.lifemanager.forms.domain.FormPrivacyLevel
+import app.lumiere.lifemanager.forms.domain.FormSectionDefinition
+import app.lumiere.lifemanager.forms.domain.FormSecurityPolicy
+import app.lumiere.lifemanager.forms.domain.FormSessionCreation
+import app.lumiere.lifemanager.forms.domain.FormSessionEvent
+import app.lumiere.lifemanager.forms.domain.FormSessionIssue
+import app.lumiere.lifemanager.forms.domain.FormSessionStateMachine
+import app.lumiere.lifemanager.forms.domain.FormSessionStatus
+import app.lumiere.lifemanager.forms.domain.FormSessionTransition
+import app.lumiere.lifemanager.forms.domain.FormSubmissionMode
+import app.lumiere.lifemanager.forms.domain.FormSubmissionPolicy
+import app.lumiere.lifemanager.forms.domain.FormValue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FormSessionStateMachineTest {
+    private fun definition(
+        sections: List<FormSectionDefinition> = listOf(
+            FormSectionDefinition("main", "Principal", 0)
+        ),
+        fields: List<FormFieldDefinition> = listOf(
+            FormFieldDefinition(
+                fieldId = "name",
+                sectionId = sections.first().sectionId,
+                type = FormFieldType.SHORT_TEXT,
+                label = "Nome",
+                classification = FormPrivacyLevel.L1,
+                initialValue = FormValue.Text("Inicial")
+            )
+        )
+    ) = FormDefinition(
+        formId = "profile.edit",
+        moduleId = "profile",
+        schemaVersion = 1,
+        modePolicy = app.lumiere.lifemanager.forms.domain.FormModePolicy.AUTOMATIC,
+        title = "Editar perfil",
+        sections = sections,
+        fields = fields,
+        validationRules = emptyList(),
+        security = FormSecurityPolicy(defaultClassification = FormPrivacyLevel.L1),
+        submissionPolicy = FormSubmissionPolicy(
+            mode = FormSubmissionMode.STRICT,
+            purpose = "Atualizar perfil"
+        )
+    )
+
+    private fun created(value: FormDefinition = definition()) =
+        (FormSessionStateMachine.create(value) as FormSessionCreation.Created).session
+
+    private fun initialized(value: FormDefinition = definition()) =
+        accepted(
+            created(value),
+            FormSessionEvent.InitializationCompleted
+        )
+
+    private fun accepted(
+        session: app.lumiere.lifemanager.forms.domain.FormSessionSnapshot,
+        event: FormSessionEvent
+    ) = (FormSessionStateMachine.transition(session, event) as FormSessionTransition.Accepted).session
+
+    private fun rejected(
+        session: app.lumiere.lifemanager.forms.domain.FormSessionSnapshot,
+        event: FormSessionEvent,
+        reason: String
+    ) {
+        val result = FormSessionStateMachine.transition(session, event)
+        assertTrue(result is FormSessionTransition.Rejected)
+        assertEquals(reason, (result as FormSessionTransition.Rejected).reason)
+    }
+
+    private fun readyToSubmit(session: app.lumiere.lifemanager.forms.domain.FormSessionSnapshot) =
+        accepted(
+            accepted(session, FormSessionEvent.ValidationStarted),
+            FormSessionEvent.ValidationFinished(emptyList())
+        )
+
+    @Test
+    fun creationStartsInitializingWithImmutableInitialValues() {
+        val session = created()
+        assertEquals(FormSessionStatus.INITIALIZING, session.status)
+        assertEquals(FormValue.Text("Inicial"), session.values["name"])
+        try {
+            (session.values as MutableMap<String, FormValue?>).clear()
+            assertFalse("A sessão permitiu alterar os valores.", true)
+        } catch (_: UnsupportedOperationException) {
+            // Expected: the session snapshot is immutable.
+        }
+    }
+
+    @Test
+    fun initializationMovesSessionIntoEditing() {
+        assertEquals(FormSessionStatus.EDITING, initialized().status)
+    }
+
+    @Test
+    fun fieldChangesPreserveOtherValuesAndReturnToEditing() {
+        val editing = initialized()
+        val changed = accepted(
+            editing,
+            FormSessionEvent.FieldValueChanged("name", FormValue.Text("Novo"))
+        )
+        assertEquals(FormSessionStatus.EDITING, changed.status)
+        assertEquals(FormValue.Text("Novo"), changed.values["name"])
+    }
+
+    @Test
+    fun unknownFieldCannotBeChanged() {
+        rejected(
+            initialized(),
+            FormSessionEvent.FieldValueChanged("unknown", FormValue.Text("x")),
+            "UNKNOWN_FIELD_ID"
+        )
+    }
+
+    @Test
+    fun validationFailureRetainsValuesAndIssues() {
+        val editing = accepted(
+            initialized(),
+            FormSessionEvent.FieldValueChanged("name", FormValue.Text("Valor"))
+        )
+        val validating = accepted(editing, FormSessionEvent.ValidationStarted)
+        val failed = accepted(
+            validating,
+            FormSessionEvent.ValidationFinished(
+                listOf(FormSessionIssue("name", "REQUIRED"))
+            )
+        )
+        assertEquals(FormSessionStatus.VALIDATION_FAILED, failed.status)
+        assertEquals(FormValue.Text("Valor"), failed.values["name"])
+        assertEquals("REQUIRED", failed.issues.single().code)
+    }
+
+    @Test
+    fun submissionRequiresSuccessfulValidation() {
+        rejected(
+            initialized(),
+            FormSessionEvent.SubmissionStarted,
+            "SUBMISSION_REQUIRES_VALIDATED_SESSION"
+        )
+    }
+
+    @Test
+    fun submittedStateRequiresExplicitPersistenceConfirmation() {
+        val ready = readyToSubmit(initialized())
+        val submitting = accepted(ready, FormSessionEvent.SubmissionStarted)
+        assertEquals(FormSessionStatus.SUBMITTING, submitting.status)
+        assertEquals(
+            FormSessionStatus.SUBMITTED,
+            accepted(submitting, FormSessionEvent.PersistenceConfirmed).status
+        )
+        rejected(
+            ready,
+            FormSessionEvent.PersistenceConfirmed,
+            "PERSISTENCE_CONFIRMATION_NOT_EXPECTED"
+        )
+    }
+
+    @Test
+    fun submissionFailureRetainsValuesAndCanResumeEditing() {
+        val ready = readyToSubmit(initialized())
+        val submitting = accepted(ready, FormSessionEvent.SubmissionStarted)
+        val failed = accepted(
+            submitting,
+            FormSessionEvent.SubmissionFailed("MODULE_WRITE_FAILED")
+        )
+        assertEquals(FormSessionStatus.SUBMISSION_FAILED, failed.status)
+        assertEquals(FormValue.Text("Inicial"), failed.values["name"])
+        val resumed = accepted(failed, FormSessionEvent.ResumeEditing)
+        assertEquals(FormSessionStatus.EDITING, resumed.status)
+        assertEquals(FormValue.Text("Inicial"), resumed.values["name"])
+    }
+
+    @Test
+    fun conflictAndAccessDeniedAreExplicitRecoverableStates() {
+        val ready = readyToSubmit(initialized())
+        val conflict = accepted(
+            accepted(ready, FormSessionEvent.SubmissionStarted),
+            FormSessionEvent.ConflictDetected("REVISION_CHANGED")
+        )
+        assertEquals(FormSessionStatus.CONFLICT, conflict.status)
+        val denied = accepted(
+            initialized(),
+            FormSessionEvent.AccessDenied("PERMISSION_REQUIRED")
+        )
+        assertEquals(FormSessionStatus.ACCESS_DENIED, denied.status)
+        assertEquals(
+            FormSessionStatus.EDITING,
+            accepted(denied, FormSessionEvent.ResumeEditing).status
+        )
+    }
+
+    @Test
+    fun multiStepNavigationUsesDeclaredSectionBoundsAndPreservesValues() {
+        val sections = listOf(
+            FormSectionDefinition("one", "Um", 0),
+            FormSectionDefinition("two", "Dois", 1),
+            FormSectionDefinition("three", "Três", 2)
+        )
+        val fields = sections.mapIndexed { index, section ->
+            FormFieldDefinition(
+                fieldId = "field_$index",
+                sectionId = section.sectionId,
+                type = FormFieldType.SHORT_TEXT,
+                label = "Campo $index",
+                classification = FormPrivacyLevel.L1
+            )
+        }
+        val session = initialized(definition(sections, fields))
+        assertEquals(FormMode.MULTI_STEP, session.mode)
+        val changed = accepted(
+            session,
+            FormSessionEvent.FieldValueChanged("field_0", FormValue.Text("Guardado"))
+        )
+        val next = accepted(changed, FormSessionEvent.SectionSelected(2))
+        assertEquals(2, next.currentSectionIndex)
+        assertEquals(FormValue.Text("Guardado"), next.values["field_0"])
+        rejected(
+            next,
+            FormSessionEvent.SectionSelected(3),
+            "SECTION_INDEX_OUT_OF_RANGE"
+        )
+    }
+
+    @Test
+    fun quickAndFullFormsCannotUseMultiStepSectionNavigation() {
+        rejected(
+            initialized(),
+            FormSessionEvent.SectionSelected(0),
+            "SECTION_NAVIGATION_REQUIRES_MULTI_STEP"
+        )
+    }
+
+    @Test
+    fun submittingSessionCannotBeCancelled() {
+        val submitting = accepted(
+            readyToSubmit(initialized()),
+            FormSessionEvent.SubmissionStarted
+        )
+        rejected(
+            submitting,
+            FormSessionEvent.Cancel,
+            "CANCELLATION_NOT_ALLOWED"
+        )
+    }
+
+    @Test
+    fun cancellationIsTerminal() {
+        val cancelled = accepted(initialized(), FormSessionEvent.Cancel)
+        assertEquals(FormSessionStatus.CANCELLED, cancelled.status)
+        rejected(
+            cancelled,
+            FormSessionEvent.ResumeEditing,
+            "SESSION_CANNOT_RESUME"
+        )
+    }
+
+    @Test
+    fun invalidDefinitionCannotCreateSession() {
+        val invalid = definition().copy(fields = emptyList())
+        assertTrue(FormSessionStateMachine.create(invalid) is FormSessionCreation.Rejected)
+    }
+}
