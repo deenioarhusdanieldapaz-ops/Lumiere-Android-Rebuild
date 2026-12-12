@@ -7,6 +7,10 @@ import androidx.room.Query
 
 @Dao
 interface FormDraftDao {
+    /** Internal collision check before save; callers must verify the stored identity. */
+    @Query("SELECT * FROM form_drafts WHERE draftId = :draftId LIMIT 1")
+    suspend fun findByIdForWrite(draftId: String): FormDraftEntity?
+
     @Query("""
         SELECT * FROM form_drafts
         WHERE draftId = :draftId AND moduleId = :moduleId AND formId = :formId
