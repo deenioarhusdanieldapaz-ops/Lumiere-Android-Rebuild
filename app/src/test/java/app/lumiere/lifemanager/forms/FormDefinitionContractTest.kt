@@ -381,6 +381,7 @@ class FormDefinitionContractTest {
     @Test
     fun automaticModeSelectsMultiStepForThreeOrMoreSections() {
         val value = definition().copy(
+            fields = listOf(definition().fields.single().copy(sectionId = "one")),
             sections = listOf(
                 FormSectionDefinition("one", "Um", 0),
                 FormSectionDefinition("two", "Dois", 1),
@@ -422,6 +423,7 @@ class FormDefinitionContractTest {
     fun explicitQuickPolicyIsRejectedWhenProgressionIsRequired() {
         val value = definition().copy(
             modePolicy = FormModePolicy.QUICK_ONLY,
+            fields = listOf(definition().fields.single().copy(sectionId = "one")),
             sections = listOf(
                 FormSectionDefinition("one", "Um", 0),
                 FormSectionDefinition("two", "Dois", 1),
