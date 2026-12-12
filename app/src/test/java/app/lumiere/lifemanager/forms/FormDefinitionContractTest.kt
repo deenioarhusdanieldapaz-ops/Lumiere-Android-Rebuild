@@ -285,6 +285,27 @@ class FormDefinitionContractTest {
     }
 
     @Test
+    fun rejectsOversizedInitialText() {
+        val field = definition().fields.single().copy(
+            type = FormFieldType.SHORT_TEXT,
+            initialValue = FormValue.Text("x".repeat(16_385))
+        )
+        assertInvalid(definition(listOf(field)), "INITIAL_TEXT_TOO_LONG")
+    }
+
+    @Test
+    fun rejectsUnexpectedVisibilityExpectedValue() {
+        val field = definition().fields.single().copy(
+            visibility = FormVisibilityRule(
+                dependsOnFieldId = "amount",
+                operator = FormVisibilityOperator.IS_SET,
+                expectedValue = "unexpected"
+            )
+        )
+        assertInvalid(definition(listOf(field)), "UNEXPECTED_VISIBILITY_EXPECTED_VALUE")
+    }
+
+    @Test
     fun catalogContainsEveryRequiredFieldFamily() {
         val names = FormFieldType.values().map { it.name }.toSet()
         val required = setOf(
