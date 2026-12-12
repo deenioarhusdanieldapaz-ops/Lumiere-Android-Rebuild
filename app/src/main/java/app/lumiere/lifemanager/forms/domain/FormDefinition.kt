@@ -234,14 +234,17 @@ object FormDefinitionValidator {
         if (input.fields.isEmpty() || input.fields.size > MAX_FIELDS) {
             preflightErrors += "INVALID_FIELD_COUNT"
         }
-        if (input.validationRules.size > MAX_RULES ||
-            input.fields.sumOf { it.validationRules.size } > MAX_RULES
-        ) preflightErrors += "TOO_MANY_FORM_RULES"
-        (input.validationRules + input.fields.flatMap { it.validationRules }).forEach { rule ->
-            if (rule.parameters.size > 1 ||
-                rule.parameters.any { (key, value) -> key.length > 128 || value.length > 256 }
-            ) preflightErrors += "VALIDATION_PARAMETER_LIMIT_EXCEEDED"
-        }
+        val totalRuleCount = input.validationRules.size +
+            input.fields.sumOf { it.validationRules.size }
+        if (totalRuleCount > MAX_RULES) preflightErrors += "TOO_MANY_FORM_RULES"
+        fun hasOversizedParameters(rules: List<FormValidationRule>): Boolean =
+            rules.any { rule ->
+                rule.parameters.size > 1 ||
+                    rule.parameters.any { (key, value) -> key.length > 128 || value.length > 256 }
+            }
+        if (hasOversizedParameters(input.validationRules) ||
+            input.fields.any { hasOversizedParameters(it.validationRules) }
+        ) preflightErrors += "VALIDATION_PARAMETER_LIMIT_EXCEEDED"
         input.fields.forEach { field ->
             if (field.validationRules.size > MAX_RULES ||
                 field.permissions.size > MAX_OPTIONS ||
