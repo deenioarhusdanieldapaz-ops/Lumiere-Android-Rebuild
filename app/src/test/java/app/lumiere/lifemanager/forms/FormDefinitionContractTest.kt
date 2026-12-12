@@ -246,9 +246,51 @@ class FormDefinitionContractTest {
     }
 
     @Test
-    fun rejectsFieldClassificationBelowFormDefault() {
+    fun allowsFieldClassificationToBeMorePublicThanFormDefaultWhenExplicitlyDeclared() {
         val field = definition().fields.single().copy(classification = FormPrivacyLevel.L0)
-        assertInvalid(definition(listOf(field)), "FIELD_CLASSIFICATION_BELOW_DEFAULT")
+        assertEquals(
+            FormContractValidation.Valid,
+            FormDefinitionValidator.validate(definition(listOf(field)))
+        )
+    }
+
+    @Test
+    fun strictSubmissionRequiresIdempotency() {
+        val value = definition().copy(
+            submissionPolicy = definition().submissionPolicy.copy(requireIdempotency = false)
+        )
+        assertInvalid(value, "STRICT_SUBMISSION_GUARANTEES_REQUIRED")
+    }
+
+    @Test
+    fun strictSubmissionRequiresExpectedRevision() {
+        val value = definition().copy(
+            submissionPolicy = definition().submissionPolicy.copy(requireExpectedRevision = false)
+        )
+        assertInvalid(value, "STRICT_SUBMISSION_GUARANTEES_REQUIRED")
+    }
+
+    @Test
+    fun oversizedDefinitionIsRejectedBeforeSnapshotCreation() {
+        val tooManyFields = List(257) { index ->
+            definition().fields.single().copy(
+                fieldId = "amount_$index",
+                initialValue = null
+            )
+        }
+        assertInvalid(definition(tooManyFields), "INVALID_FIELD_COUNT")
+    }
+
+    @Test
+    fun approvalSubmissionDoesNotRequireStrictModeFlags() {
+        val value = definition().copy(
+            submissionPolicy = definition().submissionPolicy.copy(
+                mode = FormSubmissionMode.APPROVAL,
+                requireIdempotency = false,
+                requireExpectedRevision = false
+            )
+        )
+        assertEquals(FormContractValidation.Valid, FormDefinitionValidator.validate(value))
     }
 
     @Test
