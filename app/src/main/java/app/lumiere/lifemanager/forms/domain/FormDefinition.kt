@@ -406,7 +406,11 @@ object FormDefinitionValidator {
                 if (selectedIds.any { it !in optionIds }) {
                     errors += "UNKNOWN_INITIAL_SELECTION"
                 }
-                if (field.type == FormFieldType.SINGLE_SELECTION && selectedIds.size > 1) {
+                if (field.type in setOf(
+                        FormFieldType.SINGLE_SELECTION,
+                        FormFieldType.EXCLUSIVE_OPTIONS
+                    ) && selectedIds.size > 1
+                ) {
                     errors += "TOO_MANY_SINGLE_SELECTION_VALUES"
                 }
                 if (field.required && selectedIds.isEmpty()) {
