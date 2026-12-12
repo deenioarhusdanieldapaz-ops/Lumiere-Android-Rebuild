@@ -545,3 +545,76 @@ object FormDefinitionValidator {
         else -> value is FormValue.Text
     }
 }
+
+}
+
+/** Result of deterministic presentation-mode selection; rejection never mutates the definition. */
+sealed interface FormModeSelection {
+    data class Selected(val mode: FormMode) : FormModeSelection
+    data class Rejected(val reasons: List<String>) : FormModeSelection
+}
+
+/**
+ * Selects a presentation mode from a validated immutable snapshot.
+ *
+ * Automatic thresholds:
+ * - MULTI_STEP when there are at least 3 sections, more than 8 fields, or a visibility
+ *   dependency chain spanning at least 3 fields.
+ * - QUICK when there are at most 4 fields, exactly 1 section, and no visibility dependencies.
+ * - FULL for all remaining non-complex forms.
+ *
+ * Explicit module policies are honoured, except QUICK_ONLY/FULL_ONLY are rejected when they
+ * would suppress progression required by the complexity thresholds.
+ */
+object FormModeSelector {
+    fun select(input: FormDefinition): FormModeSelection =
+        when (val validation = FormDefinitionValidator.validateAndSnapshot(input)) {
+            is FormDefinitionValidation.Invalid ->
+                FormModeSelection.Rejected(validation.reasons)
+            is FormDefinitionValidation.Valid -> selectValidated(validation.snapshot)
+        }
+
+    private fun selectValidated(definition: FormDefinition): FormModeSelection {
+        val dependencies = definition.fields.associate { field ->
+            field.fieldId to field.visibility?.dependsOnFieldId
+        }
+        val dependencyDepth = dependencies.keys.maxOfOrNull { start ->
+            var current = start
+            var depth = 1
+            val visited = mutableSetOf<String>()
+            while (visited.add(current)) {
+                val next = dependencies[current] ?: break
+                current = next
+                depth++
+            }
+            depth
+        } ?: 0
+
+        val requiresProgression = definition.sections.size >= 3 ||
+            definition.fields.size > 8 ||
+            dependencyDepth >= 3
+        val quickEligible = definition.fields.size <= 4 &&
+            definition.sections.size == 1 &&
+            dependencies.values.all { it == null }
+
+        return when (definition.modePolicy) {
+            FormModePolicy.AUTOMATIC -> when {
+                requiresProgression -> FormModeSelection.Selected(FormMode.MULTI_STEP)
+                quickEligible -> FormModeSelection.Selected(FormMode.QUICK)
+                else -> FormModeSelection.Selected(FormMode.FULL)
+            }
+            FormModePolicy.QUICK_ONLY -> if (quickEligible && !requiresProgression) {
+                FormModeSelection.Selected(FormMode.QUICK)
+            } else {
+                FormModeSelection.Rejected(listOf("QUICK_MODE_INCOMPATIBLE_WITH_FORM_COMPLEXITY"))
+            }
+            FormModePolicy.FULL_ONLY -> if (!requiresProgression) {
+                FormModeSelection.Selected(FormMode.FULL)
+            } else {
+                FormModeSelection.Rejected(listOf("FULL_MODE_CANNOT_SATISFY_REQUIRED_PROGRESSION"))
+            }
+            FormModePolicy.MULTI_STEP_ONLY ->
+                FormModeSelection.Selected(FormMode.MULTI_STEP)
+        }
+    }
+}
