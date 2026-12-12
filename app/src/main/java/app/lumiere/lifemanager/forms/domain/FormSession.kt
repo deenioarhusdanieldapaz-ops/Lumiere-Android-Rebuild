@@ -217,24 +217,32 @@ object FormSessionStateMachine {
             is FormSessionEvent.ValidationFinished -> {
                 if (session.status != FormSessionStatus.VALIDATING) {
                     reject("VALIDATION_RESULT_NOT_EXPECTED")
-                } else if (event.issues.any {
-                        (it.fieldId != null && it.fieldId !in session.values) ||
-                            !FORM_SESSION_CODE.matches(it.code)
-                    }
-                ) {
-                    reject("INVALID_VALIDATION_ISSUES")
                 } else {
-                    val issues = Collections.unmodifiableList(ArrayList(event.issues))
-                    accept(
-                        session.changed(
-                            status = if (issues.isEmpty()) {
-                                FormSessionStatus.READY_TO_SUBMIT
-                            } else {
-                                FormSessionStatus.VALIDATION_FAILED
-                            },
-                            issues = issues
+                    // Snapshot producer-owned diagnostics before validating or retaining them.
+                    val issueSnapshot = ArrayList(event.issues)
+                    val duplicateIssues = issueSnapshot
+                        .map { it.fieldId to it.code }
+                        .distinct()
+                        .size != issueSnapshot.size
+                    if (duplicateIssues || issueSnapshot.any {
+                            (it.fieldId != null && it.fieldId !in session.values) ||
+                                !FORM_SESSION_CODE.matches(it.code)
+                        }
+                    ) {
+                        reject("INVALID_VALIDATION_ISSUES")
+                    } else {
+                        val issues = Collections.unmodifiableList(issueSnapshot)
+                        accept(
+                            session.changed(
+                                status = if (issues.isEmpty()) {
+                                    FormSessionStatus.READY_TO_SUBMIT
+                                } else {
+                                    FormSessionStatus.VALIDATION_FAILED
+                                },
+                                issues = issues
+                            )
                         )
-                    )
+                    }
                 }
             }
 
@@ -342,9 +350,7 @@ object FormSessionStateMachine {
 
     private val RESUMABLE_STATUSES = setOf(
         FormSessionStatus.VALIDATION_FAILED,
-        FormSessionStatus.SUBMISSION_FAILED,
-        FormSessionStatus.CONFLICT,
-        FormSessionStatus.ACCESS_DENIED
+        FormSessionStatus.SUBMISSION_FAILED
     )
 
     private val TERMINAL_STATUSES = setOf(
