@@ -37,16 +37,17 @@ object FormValidationEngine {
         if (sectionId != null && definition.sections.none { it.sectionId == sectionId }) {
             return FormValidationResult.Rejected(listOf("UNKNOWN_VALIDATION_SECTION"))
         }
-        if (values.size > MAX_VALIDATION_VALUES) {
+        val suppliedValues = java.util.LinkedHashMap(values)
+        if (suppliedValues.size > MAX_VALIDATION_VALUES) {
             return FormValidationResult.Rejected(listOf("TOO_MANY_VALIDATION_VALUES"))
         }
         val fields = definition.fields.associateBy { it.fieldId }
-        if (values.keys.any { it !in fields }) {
+        if (suppliedValues.keys.any { it !in fields }) {
             return FormValidationResult.Rejected(listOf("UNKNOWN_VALUE_FIELD_ID"))
         }
         val issues = linkedSetOf<FormSessionIssue>()
         val invalidValueFields = mutableSetOf<String>()
-        values.forEach { (id, value) ->
+        suppliedValues.forEach { (id, value) ->
             val field = fields.getValue(id)
             if (!bounded(value)) {
                 issues += FormSessionIssue(id, "VALUE_OUT_OF_BOUNDS")
@@ -68,7 +69,7 @@ object FormValidationEngine {
             }
         }
         val current = definition.fields.associate { field ->
-            val value = values[field.fieldId]
+            val value = suppliedValues[field.fieldId]
             field.fieldId to if (value is FormValue.Selection &&
                 value.selectedIds.size <= MAX_VALIDATION_SELECTIONS
             ) value.copy(selectedIds = Collections.unmodifiableList(ArrayList(value.selectedIds)))
