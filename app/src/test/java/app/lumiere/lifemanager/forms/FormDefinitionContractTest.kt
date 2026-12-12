@@ -3,6 +3,7 @@ package app.lumiere.lifemanager.forms
 import app.lumiere.lifemanager.forms.domain.FormContractValidation
 import app.lumiere.lifemanager.forms.domain.FormDefinition
 import app.lumiere.lifemanager.forms.domain.FormDefinitionValidator
+import app.lumiere.lifemanager.forms.domain.FormDefinitionValidation
 import app.lumiere.lifemanager.forms.domain.FormFieldDefinition
 import app.lumiere.lifemanager.forms.domain.FormFieldFormatting
 import app.lumiere.lifemanager.forms.domain.FormOption
@@ -213,6 +214,74 @@ class FormDefinitionContractTest {
             parameters = mapOf("value" to "[")
         )
         assertInvalid(definition().copy(validationRules = listOf(rule)), "INVALID_VALIDATION_RULE_PARAMETERS")
+    }
+
+    @Test
+    fun validateAndSnapshotReturnsTheExactImmutableValidatedDefinition() {
+        val mutableFields = mutableListOf(definition().fields.single())
+        val input = definition(mutableFields)
+        val result = FormDefinitionValidator.validateAndSnapshot(input)
+        assertTrue(result is FormDefinitionValidation.Valid)
+        mutableFields.clear()
+        val snapshot = (result as FormDefinitionValidation.Valid).snapshot
+        assertEquals(1, snapshot.fields.size)
+        try {
+            (snapshot.fields as MutableList<FormFieldDefinition>).clear()
+            fail("A validação devolveu uma lista modificável.")
+        } catch (_: UnsupportedOperationException) {
+            // Expected.
+        }
+    }
+
+    @Test
+    fun rejectsSecurityPolicyThatWeakensL3Protections() {
+        val weakened = definition().copy(
+            security = FormSecurityPolicy(
+                defaultClassification = FormPrivacyLevel.L2,
+                requireStrongAuthenticationForL3 = false,
+                clearL3OnBackground = true
+            )
+        )
+        assertInvalid(weakened, "L3_SECURITY_POLICY_WEAKENED")
+    }
+
+    @Test
+    fun rejectsFieldClassificationBelowFormDefault() {
+        val field = definition().fields.single().copy(classification = FormPrivacyLevel.L0)
+        assertInvalid(definition(listOf(field)), "FIELD_CLASSIFICATION_BELOW_DEFAULT")
+    }
+
+    @Test
+    fun rejectsInvalidProviderReference() {
+        val field = definition().fields.single().copy(
+            type = FormFieldType.ATTACHMENT,
+            initialValue = FormValue.Reference("", "file-1", "document")
+        )
+        assertInvalid(definition(listOf(field)), "INITIAL_VALUE_TYPE_MISMATCH")
+    }
+
+    @Test
+    fun rejectsValidationRuleIncompatibleWithFieldType() {
+        val field = definition().fields.single().copy(
+            validationRules = listOf(
+                FormValidationRule(
+                    ruleId = "length",
+                    code = FormValidationCode.MIN_LENGTH,
+                    parameters = mapOf("value" to "2")
+                )
+            )
+        )
+        assertInvalid(definition(listOf(field)), "VALIDATION_RULE_TYPE_MISMATCH")
+    }
+
+    @Test
+    fun tagsMayUseDynamicValuesWithoutStaticOptionCatalog() {
+        val field = definition().fields.single().copy(
+            type = FormFieldType.TAGS,
+            initialValue = FormValue.Selection(emptyList()),
+            required = false
+        )
+        assertEquals(FormContractValidation.Valid, FormDefinitionValidator.validate(definition(listOf(field))))
     }
 
     @Test
