@@ -231,6 +231,68 @@ class FormValidationEngineTest {
     }
 
     @Test
+    fun multiStepSessionValidatesEachSectionBeforeFinalSubmissionReadiness() {
+        val sections = listOf(
+            FormSectionDefinition("one", "Um", 0),
+            FormSectionDefinition("two", "Dois", 1),
+            FormSectionDefinition("three", "Três", 2)
+        )
+        val fields = sections.mapIndexed { index, section ->
+            FormFieldDefinition(
+                fieldId = "field_$index",
+                sectionId = section.sectionId,
+                type = FormFieldType.SHORT_TEXT,
+                label = "Campo $index",
+                classification = FormPrivacyLevel.L1,
+                required = index == 0
+            )
+        }
+        val form = FormDefinition(
+            formId = "test.multistep",
+            moduleId = "test",
+            schemaVersion = 1,
+            modePolicy = FormModePolicy.AUTOMATIC,
+            title = "Teste por etapas",
+            sections = sections,
+            fields = fields,
+            validationRules = emptyList(),
+            security = FormSecurityPolicy(),
+            submissionPolicy = FormSubmissionPolicy(FormSubmissionMode.STRICT, "Validar por etapas")
+        )
+        val created = FormSessionStateMachine.create(form) as FormSessionCreation.Created
+        val initialized = (FormSessionStateMachine.transition(
+            created.session, FormSessionEvent.InitializationCompleted
+        ) as app.lumiere.lifemanager.forms.domain.FormSessionTransition.Accepted).session
+
+        val firstInvalid = FormValidationEngine.validateSession(form, initialized) as
+            FormValidationSessionResult.Completed
+        assertEquals(FormSessionStatus.VALIDATION_FAILED, firstInvalid.session.status)
+
+        val corrected = (FormSessionStateMachine.transition(
+            firstInvalid.session, FormSessionEvent.FieldValueChanged("field_0", FormValue.Text("OK"))
+        ) as app.lumiere.lifemanager.forms.domain.FormSessionTransition.Accepted).session
+        val firstValid = FormValidationEngine.validateSession(form, corrected) as
+            FormValidationSessionResult.Completed
+        assertEquals(FormSessionStatus.EDITING, firstValid.session.status)
+        assertTrue(firstValid.session.validatedSectionIndexes.contains(0))
+
+        val second = (FormSessionStateMachine.transition(
+            firstValid.session, FormSessionEvent.SectionSelected(1)
+        ) as app.lumiere.lifemanager.forms.domain.FormSessionTransition.Accepted).session
+        val secondValid = FormValidationEngine.validateSession(form, second) as
+            FormValidationSessionResult.Completed
+        assertEquals(FormSessionStatus.EDITING, secondValid.session.status)
+
+        val third = (FormSessionStateMachine.transition(
+            secondValid.session, FormSessionEvent.SectionSelected(2)
+        ) as app.lumiere.lifemanager.forms.domain.FormSessionTransition.Accepted).session
+        val finalValid = FormValidationEngine.validateSession(form, third) as
+            FormValidationSessionResult.Completed
+        assertEquals(FormSessionStatus.READY_TO_SUBMIT, finalValid.session.status)
+        assertEquals(setOf(0, 1, 2), finalValid.session.validatedSectionIndexes)
+    }
+
+    @Test
     fun successfulSessionValidationMovesToReadyToSubmit() {
         val form = definition(listOf(field("name", required = true)))
         val created = FormSessionStateMachine.create(form) as FormSessionCreation.Created
