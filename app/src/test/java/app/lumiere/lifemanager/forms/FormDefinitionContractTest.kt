@@ -465,6 +465,35 @@ class FormDefinitionContractTest {
     }
 
     @Test
+    fun immutableSnapshotFreezesRelationalSelectionConstants() {
+        val source = definition().fields.single().copy(
+            fieldId = "category",
+            type = FormFieldType.MULTI_SELECTION,
+            initialValue = FormValue.Selection(listOf("a")),
+            formatting = FormFieldFormatting(options = listOf(FormOption("a", "A")))
+        )
+        val target = source.copy(
+            fieldId = "note",
+            type = FormFieldType.LONG_TEXT,
+            initialValue = null,
+            formatting = FormFieldFormatting()
+        )
+        val mutableExpectedIds = mutableListOf("a")
+        val value = definition(listOf(source, target)).copy(
+            relationalRules = listOf(
+                FormRelationalRule(
+                    "category.required", "category", FormRelationalOperator.REQUIRED_IF_EQUALS,
+                    "note", FormValue.Selection(mutableExpectedIds), "NOTE_REQUIRED"
+                )
+            )
+        )
+        val snapshot = value.immutableSnapshot()
+        mutableExpectedIds += "b"
+        val frozen = snapshot.relationalRules.single().expectedValue as FormValue.Selection
+        assertEquals(listOf("a"), frozen.selectedIds)
+    }
+
+    @Test
     fun acceptsTypedRelationalDateRule() {
         val start = definition().fields.single().copy(
             fieldId = "start",
