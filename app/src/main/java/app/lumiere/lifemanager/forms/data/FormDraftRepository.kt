@@ -46,9 +46,10 @@ class FormDraftRepository(
         requireValidIdentifier(formId)
         require(schemaVersion >= 1)
         val payloadBytes = FormDraftPayloadCodec.encode(payload)
+        val requestedAt = clock()
         require(
-            expiresAtEpochMillis > now &&
-                expiresAtEpochMillis <= now + MAX_LIFETIME_MILLIS
+            expiresAtEpochMillis > requestedAt &&
+                expiresAtEpochMillis <= requestedAt + MAX_LIFETIME_MILLIS
         ) { "Prazo de validade do rascunho inválido." }
 
         return lifecycleManager.withOperation { session ->
