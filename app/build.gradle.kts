@@ -61,8 +61,53 @@ tasks.register("verifyRoomSchemaExport") {
             val arguments = argumentsMethod?.invoke(provider) as? Iterable<*>
             arguments?.filterIsInstance<String>() ?: emptyList()
         }.filter { argument -> argument.contains("room.internal.schema") }
+        val kspTwoTaskClass = runCatching {
+            Class.forName(
+                "com.google.devtools.ksp.gradle.KspAATask",
+                false,
+                kspTask.javaClass.classLoader
+            )
+        }.getOrNull()
+        val taskHierarchy = generateSequence(kspTask.javaClass as Class<*>?) { it.superclass }
+            .map { it.name }
+            .toList()
+        val providerTypes = providerList.mapNotNull { it?.javaClass?.name }
+        val processorAccessors = kspTask.javaClass.methods
+            .map { it.name }
+            .filter {
+                it.contains("processor", ignoreCase = true) ||
+                    it.contains("plugin", ignoreCase = true)
+            }
+            .distinct()
+            .sorted()
         logger.lifecycle("ROOM_SCHEMA_DIAGNOSTIC: KSP task=${kspTask.javaClass.name}")
+        logger.lifecycle("ROOM_SCHEMA_DIAGNOSTIC: KSP task hierarchy=$taskHierarchy")
+        logger.lifecycle(
+            "ROOM_SCHEMA_DIAGNOSTIC: KSP2 class available=${kspTwoTaskClass != null}, " +
+                "task assignable=${kspTwoTaskClass?.isAssignableFrom(kspTask.javaClass) == true}"
+        )
+        logger.lifecycle("ROOM_SCHEMA_DIAGNOSTIC: argument provider types=$providerTypes")
+        logger.lifecycle("ROOM_SCHEMA_DIAGNOSTIC: processor/plugin accessors=$processorAccessors")
         logger.lifecycle("ROOM_SCHEMA_DIAGNOSTIC: Room KSP arguments=$roomArguments")
+
+        val copyTask = tasks.findByName("copyRoomSchemas")
+        val copyTaskClass = copyTask?.javaClass
+        val copyInputGetter = copyTaskClass?.methods
+            ?.firstOrNull {
+                it.name == "getVariantSchemaOutputDirectories" && it.parameterCount == 0
+            }
+        val copyInputs = runCatching {
+            val collection = copyInputGetter?.invoke(copyTask)
+            val filesGetter = collection?.javaClass?.methods
+                ?.firstOrNull { it.name == "getFiles" && it.parameterCount == 0 }
+            (filesGetter?.invoke(collection) as? Set<*>)
+                ?.map { it.toString() }
+                ?: emptyList()
+        }.getOrElse { listOf("inspection-error:${it.javaClass.simpleName}:${it.message}") }
+        logger.lifecycle(
+            "ROOM_SCHEMA_DIAGNOSTIC: copy task=${copyTaskClass?.name ?: "missing"}, " +
+                "schema input directories=$copyInputs"
+        )
 
         val generatedSchemaDir = layout.buildDirectory
             .dir("intermediates/room/schemas/kspDebugKotlin")
