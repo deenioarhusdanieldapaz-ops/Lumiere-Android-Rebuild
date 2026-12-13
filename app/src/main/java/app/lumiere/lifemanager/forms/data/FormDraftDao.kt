@@ -1,8 +1,6 @@
 package app.lumiere.lifemanager.forms.data
 
 import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
 
 @Dao
@@ -30,11 +28,37 @@ interface FormDraftDao {
     suspend fun listForModule(moduleId: String, limit: Int): List<FormDraftEntity>
 
     /**
-     * Inserts only when the ID is unused. A concurrent insert is reported as -1;
-     * an existing draft is never replaced.
+     * Inserts only ACTIVE drafts. The SQL predicate prevents callers from creating
+     * a SUBMITTED record through the DAO; a conflicting ID is never replaced.
      */
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertIfAbsent(entity: FormDraftEntity): Long
+    @Query("""
+        INSERT OR IGNORE INTO form_drafts (
+            draftId, moduleId, formId, schemaVersion, mode, privacyLevel,
+            keyId, payloadFormatVersion, nonce, ciphertext, createdAtEpochMillis,
+            updatedAtEpochMillis, expiresAtEpochMillis, status
+        )
+        SELECT
+            :draftId, :moduleId, :formId, :schemaVersion, :mode, :privacyLevel,
+            :keyId, :payloadFormatVersion, :nonce, :ciphertext, :createdAtEpochMillis,
+            :updatedAtEpochMillis, :expiresAtEpochMillis, :status
+        WHERE :status = 'ACTIVE'
+    """)
+    suspend fun insertActiveIfAbsent(
+        draftId: String,
+        moduleId: String,
+        formId: String,
+        schemaVersion: Int,
+        mode: String,
+        privacyLevel: String,
+        keyId: String,
+        payloadFormatVersion: Int,
+        nonce: ByteArray,
+        ciphertext: ByteArray,
+        createdAtEpochMillis: Long,
+        updatedAtEpochMillis: Long,
+        expiresAtEpochMillis: Long,
+        status: String
+    ): Int
 
     /**
      * Compare-and-set update. The previous timestamp, nonce and ciphertext identify
