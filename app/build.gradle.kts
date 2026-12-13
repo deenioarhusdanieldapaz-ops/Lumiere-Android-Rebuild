@@ -37,11 +37,35 @@ tasks.register("verifyRoomSchemaExport") {
     dependsOn("kspDebugKotlin", "copyRoomSchemas")
 
     doLast {
+        val kspTask = tasks.named("kspDebugKotlin").get()
+        val providersGetter = kspTask.javaClass.methods
+            .firstOrNull { it.name == "getCommandLineArgumentProviders" }
+        val argumentProviders = providersGetter?.invoke(kspTask) as? Iterable<*>
+        val roomArguments = argumentProviders.orEmpty().flatMap { provider ->
+            val argumentsMethod = provider?.javaClass?.methods
+                ?.firstOrNull { it.name == "asArguments" && it.parameterCount == 0 }
+            (argumentsMethod?.invoke(provider) as? Iterable<*>)
+                ?.filterIsInstance<String>()
+                .orEmpty()
+        }.filter { it.contains("room.internal.schema") }
+        logger.lifecycle("ROOM_SCHEMA_DIAGNOSTIC: KSP task=${kspTask.javaClass.name}")
+        logger.lifecycle("ROOM_SCHEMA_DIAGNOSTIC: Room KSP arguments=$roomArguments")
+
+        val generatedSchemaDir = layout.buildDirectory
+            .dir("intermediates/room/schemas/kspDebugKotlin")
+            .get().asFile
+        val generatedSchemaFiles = if (generatedSchemaDir.exists()) {
+            generatedSchemaDir.walkTopDown().filter { it.isFile }.map { it.relativeTo(generatedSchemaDir).path }.toList()
+        } else {
+            emptyList()
+        }
+        logger.lifecycle("ROOM_SCHEMA_DIAGNOSTIC: generated output exists=${generatedSchemaDir.exists()}, files=$generatedSchemaFiles")
+
         val schemaFile = layout.projectDirectory
-            .file("schemas/app.lumiere.lifemanager.AppDatabase/10.json")
+            .file("schemas/debug/app.lumiere.lifemanager.AppDatabase/10.json")
             .asFile
         if (!schemaFile.isFile) {
-            throw GradleException("Room schema export missing: ${schemaFile.path}")
+            throw GradleException("Room schema export missing after KSP/copy: ${schemaFile.path}; see ROOM_SCHEMA_DIAGNOSTIC above")
         }
 
         val root = groovy.json.JsonSlurper().parse(schemaFile) as? Map<*, *>
