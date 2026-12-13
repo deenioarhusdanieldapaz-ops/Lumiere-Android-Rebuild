@@ -57,7 +57,9 @@ interface FormDraftDao {
           AND formId = :formId
           AND status = 'ACTIVE'
           AND expiresAtEpochMillis > :nowEpochMillis
+          AND createdAtEpochMillis = :expectedCreatedAtEpochMillis
           AND updatedAtEpochMillis = :expectedUpdatedAtEpochMillis
+          AND keyId = :expectedKeyId
           AND nonce = :expectedNonce
           AND ciphertext = :expectedCiphertext
     """)
@@ -75,7 +77,9 @@ interface FormDraftDao {
         updatedAtEpochMillis: Long,
         expiresAtEpochMillis: Long,
         nowEpochMillis: Long,
+        expectedCreatedAtEpochMillis: Long,
         expectedUpdatedAtEpochMillis: Long,
+        expectedKeyId: String,
         expectedNonce: ByteArray,
         expectedCiphertext: ByteArray
     ): Int
