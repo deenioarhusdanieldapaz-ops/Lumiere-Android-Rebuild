@@ -45,7 +45,6 @@ class FormDraftRepository(
         requireValidIdentifier(moduleId)
         requireValidIdentifier(formId)
         require(schemaVersion >= 1)
-        val now = clock()
         val payloadBytes = FormDraftPayloadCodec.encode(payload)
         require(
             expiresAtEpochMillis > now &&
@@ -54,6 +53,8 @@ class FormDraftRepository(
 
         return lifecycleManager.withOperation { session ->
             session.database.withTransaction {
+                val now = clock()
+                require(expiresAtEpochMillis > now) { "Prazo de validade do rascunho inválido." }
                 val dao = session.database.formDraftDao()
                 val existing = dao.findByIdForWrite(draftId)
 
@@ -99,6 +100,8 @@ class FormDraftRepository(
                     keyId = key.keyId,
                     authenticatedContext = context
                 )
+                val writeNow = clock()
+                require(expiresAtEpochMillis > writeNow) { "Prazo de validade do rascunho expirou durante a gravação." }
                 val entity = FormDraftEntity(
                     draftId = draftId,
                     moduleId = moduleId,
@@ -111,7 +114,7 @@ class FormDraftRepository(
                     nonce = encrypted.nonce,
                     ciphertext = encrypted.ciphertext,
                     createdAtEpochMillis = createdAt,
-                    updatedAtEpochMillis = now,
+                    updatedAtEpochMillis = writeNow,
                     expiresAtEpochMillis = expiresAtEpochMillis,
                     status = STATUS_ACTIVE
                 )
@@ -134,7 +137,7 @@ class FormDraftRepository(
                         ciphertext = entity.ciphertext,
                         updatedAtEpochMillis = entity.updatedAtEpochMillis,
                         expiresAtEpochMillis = entity.expiresAtEpochMillis,
-                        nowEpochMillis = now,
+                        nowEpochMillis = writeNow,
                         expectedCreatedAtEpochMillis = existing.createdAtEpochMillis,
                         expectedUpdatedAtEpochMillis = existing.updatedAtEpochMillis,
                         expectedKeyId = existing.keyId,
