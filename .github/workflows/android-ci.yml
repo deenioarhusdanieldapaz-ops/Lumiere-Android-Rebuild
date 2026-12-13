@@ -48,6 +48,11 @@ jobs:
             gradle/wrapper/gradle-wrapper.properties
           if-no-files-found: ignore
 
+      - name: Report resolved Room KSP processor classpath
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --console=plain :app:dependencies --configuration kspDebugKotlinProcessorClasspath
+
       - name: Check engineering documentation
         run: python scripts/check_engineering_docs.py
 
@@ -66,7 +71,7 @@ jobs:
 
       - name: Enable KVM for Android Emulator
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          echo 'KERNEL==\"kvm\", GROUP=\"kvm\", MODE=\"0666\", OPTIONS+=\"static_node=kvm\"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
