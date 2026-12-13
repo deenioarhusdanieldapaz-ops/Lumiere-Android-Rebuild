@@ -1,3 +1,5 @@
+import java.util.jar.JarFile
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
@@ -105,7 +107,7 @@ tasks.register("verifyRoomSchemaExport") {
             "ROOM_SCHEMA_DIAGNOSTIC: resolved Room compiler jars=${roomCompilerFiles.map { it.name }}"
         )
         roomCompilerFiles.forEach { compilerJar ->
-            java.util.jar.JarFile(compilerJar).use { jar ->
+            JarFile(compilerJar).use { jar ->
                 val serviceEntries = jar.entries().asSequence()
                     .filter { it.name.startsWith("META-INF/services/") }
                     .toList()
