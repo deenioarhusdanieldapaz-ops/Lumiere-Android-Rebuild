@@ -159,9 +159,9 @@ class FormDraftRepository(
                             expectedKeyId = existing.keyId,
                             expectedNonce = existing.nonce,
                             expectedCiphertext = existing.ciphertext
-                        )
+                        ).toLong()
                     }
-                    check(writeResult == 1L) {
+                    check(writeResult > 0L) {
                         "O rascunho foi alterado, descartado, expirado ou criado em simultâneo. Recarregue antes de tentar novamente."
                     }
                     entity
