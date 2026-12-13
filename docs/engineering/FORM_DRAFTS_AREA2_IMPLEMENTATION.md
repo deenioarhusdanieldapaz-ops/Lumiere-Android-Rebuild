@@ -41,7 +41,7 @@ O backup da base não contém a master key do Android Keystore. A recuperação 
 - Codec: round-trip de valores tipados, precisão decimal e preservação de campos desconhecidos.
 - CryptoEngine: contexto autenticado impede reutilização de ciphertext com outro ID/versão.
 - Gestão de chaves: recuperação por ID/finalidade, preservação após rotação e provisionamento inicial condicionado à ausência de histórico.
-- DAO: inserção sem substituição, expiração, isolamento por módulo/formulário, compare-and-set, rejeição de escritor concorrente e impossibilidade de ressuscitar um registo descartado. Não há API DAO para SUBMITTED.
+- DAO: inserção apenas ACTIVE e sem substituição, recusa de inserção SUBMITTED, expiração, isolamento por módulo/formulário, compare-and-set com dois escritores simultâneos e descarte concorrente com atualização/criação transacional. Não há API DAO para SUBMITTED.
 - Room: migração 9→10, colunas/índices e preservação de dados existentes.
 - Backup: aceitação de v9 e restauro com migração para v10, mantendo os testes de rollback existentes.
 
