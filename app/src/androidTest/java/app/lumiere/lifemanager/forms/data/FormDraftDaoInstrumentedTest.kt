@@ -39,7 +39,7 @@ class FormDraftDaoInstrumentedTest {
 
     @Test
     fun draftCanBeInsertedExpiredAndExplicitlyDiscarded(): Unit = runBlocking {
-        val entity = draft("draft-1")
+        val entity = draft("draft-1").copy(expiresAtEpochMillis = 200L)
         assertTrue(insert(entity) > 0L)
         assertEquals(entity.draftId, dao.findByIdentity("draft-1", "module-a", "form-a")?.draftId)
         assertTrue(dao.findByIdentity("draft-1", "module-b", "form-a") == null)
