@@ -178,7 +178,7 @@ class FormDraftRepositoryInstrumentedTest {
             app.databaseLifecycleManager.withOperation { session ->
                 session.database.openHelper.writableDatabase.execSQL(
                     "UPDATE form_drafts SET expiresAtEpochMillis = ? WHERE draftId = ?",
-                    arrayOf(now - 1L, draftId)
+                    arrayOf<Any?>(now - 1L, draftId)
                 )
             }
 
