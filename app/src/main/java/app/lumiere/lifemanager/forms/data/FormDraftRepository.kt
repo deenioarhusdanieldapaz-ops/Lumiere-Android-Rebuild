@@ -123,9 +123,22 @@ class FormDraftRepository(
                     )
 
                     val writeResult = if (existing == null) {
-                        dao.insertIfAbsent(entity).let { inserted ->
-                            if (inserted == -1L) 0 else 1
-                        }
+                        dao.insertActiveIfAbsent(
+                            draftId = entity.draftId,
+                            moduleId = entity.moduleId,
+                            formId = entity.formId,
+                            schemaVersion = entity.schemaVersion,
+                            mode = entity.mode,
+                            privacyLevel = entity.privacyLevel,
+                            keyId = entity.keyId,
+                            payloadFormatVersion = entity.payloadFormatVersion,
+                            nonce = entity.nonce,
+                            ciphertext = entity.ciphertext,
+                            createdAtEpochMillis = entity.createdAtEpochMillis,
+                            updatedAtEpochMillis = entity.updatedAtEpochMillis,
+                            expiresAtEpochMillis = entity.expiresAtEpochMillis,
+                            status = entity.status
+                        )
                     } else {
                         dao.updateIfUnchanged(
                             draftId = entity.draftId,
