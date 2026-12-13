@@ -55,7 +55,7 @@ tasks.register("verifyRoomSchemaExport") {
         val setupSql = setupQueries.filterIsInstance<String>()
             .firstOrNull { it.startsWith("INSERT OR REPLACE INTO room_master_table") }
             ?: throw GradleException("Room master identity setup query is missing")
-        val setupHash = Regex("""VALUES\\(42, '([0-9a-f]{32})'\\)""")
+        val setupHash = Regex("""VALUES\(42, '([0-9a-f]{32})'\)""")
             .find(setupSql)?.groupValues?.get(1)
 
         if (!Regex("[0-9a-f]{32}").matches(identityHash) ||
