@@ -90,6 +90,50 @@ tasks.register("verifyRoomSchemaExport") {
         logger.lifecycle("ROOM_SCHEMA_DIAGNOSTIC: processor/plugin accessors=$processorAccessors")
         logger.lifecycle("ROOM_SCHEMA_DIAGNOSTIC: Room KSP arguments=$roomArguments")
 
+        val processorConfiguration = configurations.findByName("kspDebug")
+        logger.lifecycle(
+            "ROOM_SCHEMA_DIAGNOSTIC: kspDebug configuration exists=${processorConfiguration != null}"
+        )
+        val processorFiles = processorConfiguration?.resolve().orEmpty()
+        val roomCompilerFiles = processorFiles.filter {
+            it.name.startsWith("room-compiler-") && it.extension == "jar"
+        }
+        logger.lifecycle(
+            "ROOM_SCHEMA_DIAGNOSTIC: resolved KSP processor files=${processorFiles.map { it.name }.sorted()}"
+        )
+        logger.lifecycle(
+            "ROOM_SCHEMA_DIAGNOSTIC: resolved Room compiler jars=${roomCompilerFiles.map { it.name }}"
+        )
+        roomCompilerFiles.forEach { compilerJar ->
+            java.util.jar.JarFile(compilerJar).use { jar ->
+                val serviceEntries = jar.entries().asSequence()
+                    .filter { it.name.startsWith("META-INF/services/") }
+                    .toList()
+                serviceEntries.forEach { entry ->
+                    val serviceContent = jar.getInputStream(entry).bufferedReader().use { it.readText() }
+                    logger.lifecycle(
+                        "ROOM_SCHEMA_DIAGNOSTIC: service descriptor ${entry.name}=${serviceContent.trim().replace("\\n", ";")}"
+                    )
+                }
+                val providerClassEntries = jar.entries().asSequence()
+                    .filter {
+                        !it.isDirectory &&
+                            it.name.endsWith(".class") &&
+                            (it.name.contains("RoomProcessor") || it.name.contains("ProcessorProvider"))
+                    }
+                    .map { it.name }
+                    .toList()
+                logger.lifecycle(
+                    "ROOM_SCHEMA_DIAGNOSTIC: Room compiler provider classes=$providerClassEntries"
+                )
+            }
+        }
+        if (roomCompilerFiles.isEmpty()) {
+            throw GradleException(
+                "Room KSP processor artifact is absent from the resolved kspDebug configuration."
+            )
+        }
+
         val copyTask = tasks.findByName("copyRoomSchemas")
         val copyTaskClass = copyTask?.javaClass
         val copyInputGetter = copyTaskClass?.methods
