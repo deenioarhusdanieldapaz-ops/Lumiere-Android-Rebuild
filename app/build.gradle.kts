@@ -48,6 +48,9 @@ tasks.register("verifyRoomSchemaExport") {
             ?: throw GradleException("Room schema JSON root is invalid")
         val database = root["database"] as? Map<*, *>
             ?: throw GradleException("Room schema database object is missing")
+        if (database["version"] != 10) {
+            throw GradleException("Room schema version must be 10")
+        }
         val identityHash = database["identityHash"] as? String
             ?: throw GradleException("Room schema identityHash is missing")
         val setupQueries = database["setupQueries"] as? List<*>
