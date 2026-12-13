@@ -33,6 +33,66 @@ android {
     }
 }
 
+tasks.register("verifyRoomSchemaExport") {
+    dependsOn("kspDebugKotlin")
+
+    doLast {
+        val schemaFile = layout.projectDirectory
+            .file("schemas/debug/app.lumiere.lifemanager.AppDatabase/10.json")
+            .asFile
+        if (!schemaFile.isFile) {
+            throw GradleException("Room schema export missing: ${schemaFile.path}")
+        }
+
+        val root = groovy.json.JsonSlurper().parse(schemaFile) as? Map<*, *>
+            ?: throw GradleException("Room schema JSON root is invalid")
+        val database = root["database"] as? Map<*, *>
+            ?: throw GradleException("Room schema database object is missing")
+        val identityHash = database["identityHash"] as? String
+            ?: throw GradleException("Room schema identityHash is missing")
+        val setupQueries = database["setupQueries"] as? List<*>
+            ?: throw GradleException("Room schema setupQueries are missing")
+        val setupSql = setupQueries.filterIsInstance<String>()
+            .firstOrNull { it.startsWith("INSERT OR REPLACE INTO room_master_table") }
+            ?: throw GradleException("Room master identity setup query is missing")
+        val setupHash = Regex("""VALUES\\(42, '([0-9a-f]{32})'\\)""")
+            .find(setupSql)?.groupValues?.get(1)
+
+        if (!Regex("[0-9a-f]{32}").matches(identityHash) ||
+            identityHash == "pending-room-export" ||
+            setupHash != identityHash
+        ) {
+            throw GradleException("Room schema identityHash is provisional or inconsistent")
+        }
+
+        val entities = database["entities"] as? List<*>
+            ?: throw GradleException("Room schema entities are missing")
+        val formDraft = entities.filterIsInstance<Map<*, *>>()
+            .firstOrNull { it["tableName"] == "form_drafts" }
+            ?: throw GradleException("Room schema does not contain form_drafts")
+        val indices = formDraft["indices"] as? List<*>
+            ?: throw GradleException("form_drafts indices are missing")
+        val indexNames = indices.filterIsInstance<Map<*, *>>()
+            .mapNotNull { it["name"] as? String }
+            .toSet()
+        val requiredIndices = setOf(
+            "index_form_drafts_moduleId_status_updatedAtEpochMillis",
+            "index_form_drafts_expiresAtEpochMillis_status"
+        )
+        if (!indexNames.containsAll(requiredIndices)) {
+            throw GradleException("Room schema form_drafts indices do not match the migration")
+        }
+
+        logger.lifecycle("ROOM SCHEMA 10 VERIFIED: identity hash, setup query, table and indices.")
+    }
+}
+
+tasks.configureEach {
+    if (name == "assembleDebug" || name == "testDebugUnitTest" || name == "lintDebug") {
+        dependsOn("verifyRoomSchemaExport")
+    }
+}
+
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
