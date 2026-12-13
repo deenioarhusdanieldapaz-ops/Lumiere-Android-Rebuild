@@ -6,6 +6,8 @@ import app.lumiere.lifemanager.actions.RecoveryCoordinator
 import app.lumiere.lifemanager.actions.RecoveryHandler
 import app.lumiere.lifemanager.actions.RecoveryResult
 import app.lumiere.lifemanager.security.KeyRotationManager
+import app.lumiere.lifemanager.security.KeyManagement
+import app.lumiere.lifemanager.forms.data.FormDraftRepository
 import app.lumiere.lifemanager.actions.KeyRotationRecoveryHandler
 import app.lumiere.lifemanager.actions.BackupRecoveryHandler
 
@@ -14,6 +16,12 @@ class LumiereApplication : Application() {
         private set
 
     lateinit var databaseBackupManager: DatabaseBackupManager
+        private set
+
+    lateinit var keyRotationManager: KeyRotationManager
+        private set
+
+    lateinit var formDraftRepository: FormDraftRepository
         private set
 
     val actionExecutor: ActionExecutor by lazy(
@@ -113,6 +121,17 @@ class LumiereApplication : Application() {
         databaseBackupManager = DatabaseBackupManager(
             this,
             databaseLifecycleManager
+        )
+
+        val activeDatabase = AppDatabase.getInstance(this)
+        keyRotationManager = KeyRotationManager(
+            dao = activeDatabase.securityKeyDao(),
+            keyManagement = KeyManagement(),
+            lifecycleManager = databaseLifecycleManager
+        )
+        formDraftRepository = FormDraftRepository(
+            lifecycleManager = databaseLifecycleManager,
+            keyRotationManager = keyRotationManager
         )
     }
 
