@@ -7,7 +7,6 @@ import androidx.room.Query
 
 @Dao
 interface FormDraftDao {
-    /** Internal collision check before save; callers must verify the stored identity. */
     @Query("SELECT * FROM form_drafts WHERE draftId = :draftId LIMIT 1")
     suspend fun findByIdForWrite(draftId: String): FormDraftEntity?
 
@@ -30,8 +29,56 @@ interface FormDraftDao {
     """)
     suspend fun listForModule(moduleId: String, limit: Int): List<FormDraftEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun save(entity: FormDraftEntity)
+    /**
+     * Inserts only when the ID is unused. A concurrent insert is reported as -1;
+     * an existing draft is never replaced.
+     */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(entity: FormDraftEntity): Long
+
+    /**
+     * Compare-and-set update. The previous timestamp, nonce and ciphertext identify
+     * the exact snapshot that was read. A concurrent update, expiry or discard makes
+     * this statement affect zero rows.
+     */
+    @Query("""
+        UPDATE form_drafts
+        SET schemaVersion = :schemaVersion,
+            mode = :mode,
+            privacyLevel = :privacyLevel,
+            keyId = :keyId,
+            payloadFormatVersion = :payloadFormatVersion,
+            nonce = :nonce,
+            ciphertext = :ciphertext,
+            updatedAtEpochMillis = :updatedAtEpochMillis,
+            expiresAtEpochMillis = :expiresAtEpochMillis
+        WHERE draftId = :draftId
+          AND moduleId = :moduleId
+          AND formId = :formId
+          AND status = 'ACTIVE'
+          AND expiresAtEpochMillis > :nowEpochMillis
+          AND updatedAtEpochMillis = :expectedUpdatedAtEpochMillis
+          AND nonce = :expectedNonce
+          AND ciphertext = :expectedCiphertext
+    """)
+    suspend fun updateIfUnchanged(
+        draftId: String,
+        moduleId: String,
+        formId: String,
+        schemaVersion: Int,
+        mode: String,
+        privacyLevel: String,
+        keyId: String,
+        payloadFormatVersion: Int,
+        nonce: ByteArray,
+        ciphertext: ByteArray,
+        updatedAtEpochMillis: Long,
+        expiresAtEpochMillis: Long,
+        nowEpochMillis: Long,
+        expectedUpdatedAtEpochMillis: Long,
+        expectedNonce: ByteArray,
+        expectedCiphertext: ByteArray
+    ): Int
 
     @Query("""
         UPDATE form_drafts
@@ -39,21 +86,6 @@ interface FormDraftDao {
         WHERE status = 'ACTIVE' AND expiresAtEpochMillis <= :nowEpochMillis
     """)
     suspend fun expireDue(nowEpochMillis: Long): Int
-
-    @Query("""
-        UPDATE form_drafts
-        SET status = 'SUBMITTED', updatedAtEpochMillis = :nowEpochMillis
-        WHERE draftId = :draftId
-          AND moduleId = :moduleId
-          AND formId = :formId
-          AND status = 'ACTIVE'
-    """)
-    suspend fun markSubmitted(
-        draftId: String,
-        moduleId: String,
-        formId: String,
-        nowEpochMillis: Long
-    ): Int
 
     @Query("""
         DELETE FROM form_drafts
