@@ -1,6 +1,7 @@
 package app.lumiere.lifemanager.forms.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.lumiere.lifemanager.LumiereApplication
@@ -194,6 +195,65 @@ class FormDraftRepositoryInstrumentedTest {
             assertNotNull(stored)
             assertEquals("EXPIRED", stored?.status)
         } finally {
+            repository.discardExplicitly(draftId, "module-test", "form-test")
+        }
+    }
+
+    @Test
+    fun failedDraftInsertRollsBackNewDataKeyEnvelope(): Unit = runBlocking {
+        val app = application
+        val repository = app.formDraftRepository
+        val draftId = "repository-integration-rollback"
+        val beforeCount = app.databaseLifecycleManager.withOperation { session ->
+            session.database.securityKeyDao().countAllSecurityKeys()
+        }
+
+        try {
+            app.databaseLifecycleManager.withOperation { session ->
+                session.database.openHelper.writableDatabase.execSQL(
+                    """CREATE TRIGGER fail_form_draft_insert
+                       BEFORE INSERT ON form_drafts
+                       BEGIN SELECT RAISE(ABORT, 'TEST_PERSISTENCE_FAILURE'); END"""
+                )
+            }
+
+            assertThrows(SQLiteException::class.java) {
+                runBlocking {
+                    repository.saveDraft(
+                        draftId = draftId,
+                        moduleId = "module-test",
+                        formId = "form-test",
+                        schemaVersion = 1,
+                        mode = FormMode.QUICK,
+                        privacyLevel = FormPrivacyLevel.L1,
+                        payload = payload("rollback"),
+                        expiresAtEpochMillis = System.currentTimeMillis() + 10 * 60_000L
+                    )
+                }
+            }
+
+            val afterCount = app.databaseLifecycleManager.withOperation { session ->
+                assertEquals(
+                    null,
+                    session.database.formDraftDao().findByIdentity(
+                        draftId,
+                        "module-test",
+                        "form-test"
+                    )
+                )
+                session.database.securityKeyDao().countAllSecurityKeys()
+            }
+            assertEquals(
+                "O envelope DEK também deve ser revertido com a falha do rascunho.",
+                beforeCount,
+                afterCount
+            )
+        } finally {
+            app.databaseLifecycleManager.withOperation { session ->
+                session.database.openHelper.writableDatabase.execSQL(
+                    "DROP TRIGGER IF EXISTS fail_form_draft_insert"
+                )
+            }
             repository.discardExplicitly(draftId, "module-test", "form-test")
         }
     }
