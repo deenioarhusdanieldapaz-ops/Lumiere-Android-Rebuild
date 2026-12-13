@@ -26,7 +26,9 @@ Se a versão do esquema não corresponder à versão solicitada, o repositório 
 
 ## Ciclo de vida
 
-Estados persistidos: ACTIVE, EXPIRED e SUBMITTED. A expiração atualiza o estado e não elimina o registo. O descarte só ocorre através da operação explícita. A leitura e o descarte são condicionados simultaneamente por draftId, moduleId e formId; uma identidade divergente não revela nem altera o rascunho. Não existe operação DAO nem API do repositório para mudar um rascunho para SUBMITTED. Essa transição fica bloqueada até existir um recibo/capability não forjável emitido pelo módulo proprietário após persistência confirmada. Guardar ou recuperar um rascunho nunca submete automaticamente.\n\nAs gravações concorrentes são protegidas na base de dados: novas identidades usam INSERT IGNORE (sem substituir registos existentes) e atualizações usam compare-and-set sobre identidade, estado ACTIVE, prazo, timestamp, nonce e ciphertext da versão lida. Se outra gravação, expiração ou descarte alterar/remover o snapshot, a atualização afeta zero linhas e o repositório devolve conflito em vez de sobrescrever ou ressuscitar o rascunho. A proteção não depende do Mutex de uma instância do repositório.
+Estados persistidos: ACTIVE, EXPIRED e SUBMITTED. A expiração atualiza o estado e não elimina o registo. O descarte só ocorre através da operação explícita. A leitura e o descarte são condicionados simultaneamente por draftId, moduleId e formId; uma identidade divergente não revela nem altera o rascunho. Não existe operação DAO nem API do repositório para mudar um rascunho para SUBMITTED. Essa transição fica bloqueada até existir um recibo/capability não forjável emitido pelo módulo proprietário após persistência confirmada. Guardar ou recuperar um rascunho nunca submete automaticamente.
+
+As gravações concorrentes são protegidas por uma transação Room que abrange leitura, criação/recuperação da DEK, cifra e persistência do envelope e do rascunho. O coordenador da base de dados reutiliza a sessão ativa nas chamadas aninhadas de KeyRotationManager. Novas identidades usam INSERT IGNORE (sem substituir registos existentes); atualizações usam compare-and-set sobre identidade, estado ACTIVE, prazo, createdAt, timestamp, keyId, nonce e ciphertext da versão lida. O descarte é uma operação SQL atómica que serializa com a transação. Uma gravação baseada num snapshot alterado falha em vez de sobrescrever. A proteção não depende de Mutex local do repositório. O envelope DEK e o registo do rascunho são confirmados ou revertidos juntos na mesma transação Room.
 
 ## Backups
 
@@ -47,7 +49,8 @@ O backup da base não contém a master key do Android Keystore. A recuperação 
 
 - O schema 10 versionado ainda contém `identityHash` provisório (`pending-room-export`). Só a execução do processador Room/KSP pode gerar o hash real; este ficheiro não deve ser preenchido manualmente.
 - O repositório não tem ainda uma API de conclusão SUBMITTED: falta definir um recibo/capability emitido pelo módulo proprietário após persistência confirmada. A API anterior baseada em Boolean foi removida para não aceitar uma confirmação arbitrária.
-- Ainda não existem testes de integração do FormDraftRepository para save/load cifrado, divergência de AAD/metadados, falha de persistência e lifecycle completo.\n- Uma criação concorrente com o mesmo draftId pode gerar um envelope DEK perdedor antes de o INSERT IGNORE detetar a colisão; reconciliação segura de envelopes órfãos continua pendente e não foi incluída nesta correção.
+- Ainda não existem testes de integração do FormDraftRepository para save/load cifrado, divergência de AAD/metadados, falha de persistência e lifecycle completo.
+- A transação cobre a gravação do envelope e do rascunho na mesma base Room. A chave mestra Android Keystore, se provisionada pela primeira vez, não é transacional com SQLite; uma falha pode deixar a chave mestra inicial provisionada, mas sem envelope de dados persistido.
 - A construção/wiring de produção de KeyRotationManager e FormDraftRepository continua por integrar num ponto de composição da aplicação.
 
 ## Limites
