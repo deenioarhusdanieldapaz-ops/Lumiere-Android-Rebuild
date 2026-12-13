@@ -161,7 +161,7 @@ class FormDraftRepository(
                             expectedCiphertext = existing.ciphertext
                         )
                     }
-                    check(writeResult == 1) {
+                    check(writeResult == 1L) {
                         "O rascunho foi alterado, descartado, expirado ou criado em simultâneo. Recarregue antes de tentar novamente."
                     }
                     entity
