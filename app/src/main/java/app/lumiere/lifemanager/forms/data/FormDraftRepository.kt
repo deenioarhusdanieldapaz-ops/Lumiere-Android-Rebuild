@@ -8,8 +8,6 @@ import app.lumiere.lifemanager.security.EncryptedPayload
 import app.lumiere.lifemanager.security.KeyRotationManager
 import java.nio.charset.StandardCharsets
 import java.util.UUID
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 sealed interface FormDraftLoadResult {
     data class Available(
@@ -28,8 +26,6 @@ class FormDraftRepository(
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val defaultLifetimeMillis: Long = DEFAULT_LIFETIME_MILLIS
 ) {
-    private val writeMutex = Mutex()
-
     init {
         require(defaultLifetimeMillis in MIN_LIFETIME_MILLIS..MAX_LIFETIME_MILLIS)
     }
@@ -43,7 +39,7 @@ class FormDraftRepository(
         privacyLevel: FormPrivacyLevel,
         payload: FormDraftPayload,
         expiresAtEpochMillis: Long = clock() + defaultLifetimeMillis
-    ): FormDraftEntity = writeMutex.withLock {
+    ): FormDraftEntity {
         requireValidIdentifier(draftId)
         requireValidIdentifier(moduleId)
         requireValidIdentifier(formId)
@@ -118,8 +114,35 @@ class FormDraftRepository(
             expiresAtEpochMillis = expiresAtEpochMillis,
             status = STATUS_ACTIVE
         )
-        lifecycleManager.withOperation {
-            it.database.formDraftDao().save(entity)
+        val writeResult = lifecycleManager.withOperation { session ->
+            val dao = session.database.formDraftDao()
+            if (existing == null) {
+                dao.insertIfAbsent(entity).let { inserted ->
+                    if (inserted == -1L) 0 else 1
+                }
+            } else {
+                dao.updateIfUnchanged(
+                    draftId = entity.draftId,
+                    moduleId = entity.moduleId,
+                    formId = entity.formId,
+                    schemaVersion = entity.schemaVersion,
+                    mode = entity.mode,
+                    privacyLevel = entity.privacyLevel,
+                    keyId = entity.keyId,
+                    payloadFormatVersion = entity.payloadFormatVersion,
+                    nonce = entity.nonce,
+                    ciphertext = entity.ciphertext,
+                    updatedAtEpochMillis = entity.updatedAtEpochMillis,
+                    expiresAtEpochMillis = entity.expiresAtEpochMillis,
+                    nowEpochMillis = now,
+                    expectedUpdatedAtEpochMillis = existing.updatedAtEpochMillis,
+                    expectedNonce = existing.nonce,
+                    expectedCiphertext = existing.ciphertext
+                )
+            }
+        }
+        check(writeResult == 1) {
+            "O rascunho foi alterado, descartado, expirado ou criado em simultâneo. Recarregue antes de tentar novamente."
         }
         entity
     }
