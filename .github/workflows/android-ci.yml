@@ -48,11 +48,6 @@ jobs:
             gradle/wrapper/gradle-wrapper.properties
           if-no-files-found: ignore
 
-      - name: Report resolved Room KSP processor classpath
-        run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon --console=plain :app:dependencies --configuration kspDebugKotlinProcessorClasspath
-
       - name: Check engineering documentation
         run: python scripts/check_engineering_docs.py
 
