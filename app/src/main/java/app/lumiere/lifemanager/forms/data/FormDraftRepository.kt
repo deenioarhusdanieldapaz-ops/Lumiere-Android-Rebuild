@@ -52,7 +52,7 @@ class FormDraftRepository(
                 expiresAtEpochMillis <= requestedAt + MAX_LIFETIME_MILLIS
         ) { "Prazo de validade do rascunho inválido." }
 
-        return lifecycleManager.withOperation { session ->
+        val savedEntity = lifecycleManager.withOperation { session ->
             session.database.withTransaction {
                 val now = clock()
                 require(expiresAtEpochMillis > now) { "Prazo de validade do rascunho inválido." }
@@ -63,94 +63,100 @@ class FormDraftRepository(
                     existing.expiresAtEpochMillis <= now
                 ) {
                     dao.expireDue(now)
-                    throw IllegalStateException("O rascunho expirou e não pode ser substituído.")
-                }
-                require(existing == null || existing.status == STATUS_ACTIVE) {
-                    "O rascunho não está disponível para atualização."
-                }
-                if (existing != null) {
-                    require(existing.moduleId == moduleId && existing.formId == formId) {
-                        "A identidade do rascunho não pode ser alterada."
-                    }
-                    require(existing.schemaVersion == schemaVersion) {
-                        "A versão do esquema do rascunho não pode mudar sem migração explícita."
-                    }
-                }
-
-                val key = if (existing == null) {
-                    keyRotationManager.createDataKey(KEY_PURPOSE)
+                    null
                 } else {
-                    keyRotationManager.getDataKey(existing.keyId, KEY_PURPOSE)
-                }
-                val payloadFormatVersion = FormDraftPayloadCodec.FORMAT_VERSION
-                val createdAt = existing?.createdAtEpochMillis ?: now
-                val context = authenticatedContext(
-                    draftId,
-                    moduleId,
-                    formId,
-                    schemaVersion,
-                    payloadFormatVersion,
-                    privacyLevel.name,
-                    mode.name,
-                    createdAt,
-                    expiresAtEpochMillis
-                )
-                val encrypted = CryptoEngine.encrypt(
-                    plainText = payloadBytes,
-                    dataKey = key.key,
-                    keyId = key.keyId,
-                    authenticatedContext = context
-                )
-                val writeNow = clock()
-                require(expiresAtEpochMillis > writeNow) { "Prazo de validade do rascunho expirou durante a gravação." }
-                val entity = FormDraftEntity(
-                    draftId = draftId,
-                    moduleId = moduleId,
-                    formId = formId,
-                    schemaVersion = schemaVersion,
-                    mode = mode.name,
-                    privacyLevel = privacyLevel.name,
-                    keyId = key.keyId,
-                    payloadFormatVersion = payloadFormatVersion,
-                    nonce = encrypted.nonce,
-                    ciphertext = encrypted.ciphertext,
-                    createdAtEpochMillis = createdAt,
-                    updatedAtEpochMillis = writeNow,
-                    expiresAtEpochMillis = expiresAtEpochMillis,
-                    status = STATUS_ACTIVE
-                )
-
-                val writeResult = if (existing == null) {
-                    dao.insertIfAbsent(entity).let { inserted ->
-                        if (inserted == -1L) 0 else 1
+                    require(existing == null || existing.status == STATUS_ACTIVE) {
+                        "O rascunho não está disponível para atualização."
                     }
-                } else {
-                    dao.updateIfUnchanged(
-                        draftId = entity.draftId,
-                        moduleId = entity.moduleId,
-                        formId = entity.formId,
-                        schemaVersion = entity.schemaVersion,
-                        mode = entity.mode,
-                        privacyLevel = entity.privacyLevel,
-                        keyId = entity.keyId,
-                        payloadFormatVersion = entity.payloadFormatVersion,
-                        nonce = entity.nonce,
-                        ciphertext = entity.ciphertext,
-                        updatedAtEpochMillis = entity.updatedAtEpochMillis,
-                        expiresAtEpochMillis = entity.expiresAtEpochMillis,
-                        nowEpochMillis = writeNow,
-                        expectedCreatedAtEpochMillis = existing.createdAtEpochMillis,
-                        expectedUpdatedAtEpochMillis = existing.updatedAtEpochMillis,
-                        expectedKeyId = existing.keyId,
-                        expectedNonce = existing.nonce,
-                        expectedCiphertext = existing.ciphertext
+                    if (existing != null) {
+                        require(existing.moduleId == moduleId && existing.formId == formId) {
+                            "A identidade do rascunho não pode ser alterada."
+                        }
+                        require(existing.schemaVersion == schemaVersion) {
+                            "A versão do esquema do rascunho não pode mudar sem migração explícita."
+                        }
+                    }
+
+                    val key = if (existing == null) {
+                        keyRotationManager.createDataKey(KEY_PURPOSE)
+                    } else {
+                        keyRotationManager.getDataKey(existing.keyId, KEY_PURPOSE)
+                    }
+                    val payloadFormatVersion = FormDraftPayloadCodec.FORMAT_VERSION
+                    val createdAt = existing?.createdAtEpochMillis ?: now
+                    val context = authenticatedContext(
+                        draftId,
+                        moduleId,
+                        formId,
+                        schemaVersion,
+                        payloadFormatVersion,
+                        privacyLevel.name,
+                        mode.name,
+                        createdAt,
+                        expiresAtEpochMillis
                     )
+                    val encrypted = CryptoEngine.encrypt(
+                        plainText = payloadBytes,
+                        dataKey = key.key,
+                        keyId = key.keyId,
+                        authenticatedContext = context
+                    )
+                    val writeNow = clock()
+                    require(expiresAtEpochMillis > writeNow) {
+                        "Prazo de validade do rascunho expirou durante a gravação."
+                    }
+                    val entity = FormDraftEntity(
+                        draftId = draftId,
+                        moduleId = moduleId,
+                        formId = formId,
+                        schemaVersion = schemaVersion,
+                        mode = mode.name,
+                        privacyLevel = privacyLevel.name,
+                        keyId = key.keyId,
+                        payloadFormatVersion = payloadFormatVersion,
+                        nonce = encrypted.nonce,
+                        ciphertext = encrypted.ciphertext,
+                        createdAtEpochMillis = createdAt,
+                        updatedAtEpochMillis = writeNow,
+                        expiresAtEpochMillis = expiresAtEpochMillis,
+                        status = STATUS_ACTIVE
+                    )
+
+                    val writeResult = if (existing == null) {
+                        dao.insertIfAbsent(entity).let { inserted ->
+                            if (inserted == -1L) 0 else 1
+                        }
+                    } else {
+                        dao.updateIfUnchanged(
+                            draftId = entity.draftId,
+                            moduleId = entity.moduleId,
+                            formId = entity.formId,
+                            schemaVersion = entity.schemaVersion,
+                            mode = entity.mode,
+                            privacyLevel = entity.privacyLevel,
+                            keyId = entity.keyId,
+                            payloadFormatVersion = entity.payloadFormatVersion,
+                            nonce = entity.nonce,
+                            ciphertext = entity.ciphertext,
+                            updatedAtEpochMillis = entity.updatedAtEpochMillis,
+                            expiresAtEpochMillis = entity.expiresAtEpochMillis,
+                            nowEpochMillis = writeNow,
+                            expectedCreatedAtEpochMillis = existing.createdAtEpochMillis,
+                            expectedUpdatedAtEpochMillis = existing.updatedAtEpochMillis,
+                            expectedKeyId = existing.keyId,
+                            expectedNonce = existing.nonce,
+                            expectedCiphertext = existing.ciphertext
+                        )
+                    }
+                    check(writeResult == 1) {
+                        "O rascunho foi alterado, descartado, expirado ou criado em simultâneo. Recarregue antes de tentar novamente."
+                    }
+                    entity
                 }
-                check(writeResult == 1) {
-                    "O rascunho foi alterado, descartado, expirado ou criado em simultâneo. Recarregue antes de tentar novamente."
-                }
-                entity
             }
+        }
+        return checkNotNull(savedEntity) {
+            "O rascunho expirou e não pode ser substituído."
         }
     }
 
