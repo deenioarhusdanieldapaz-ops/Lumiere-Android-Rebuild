@@ -35,7 +35,7 @@ class FormDraftDaoInstrumentedTest {
     @Test
     fun draftCanBeInsertedExpiredAndExplicitlyDiscarded(): Unit = runBlocking {
         val entity = draft("draft-1")
-        assertTrue(dao.insertIfAbsent(entity) > 0L)
+        assertEquals(1, insert(entity))
         assertEquals(entity.draftId, dao.findByIdentity("draft-1", "module-a", "form-a")?.draftId)
         assertTrue(dao.findByIdentity("draft-1", "module-b", "form-a") == null)
         assertTrue(dao.findByIdentity("draft-1", "module-a", "form-b") == null)
@@ -49,12 +49,12 @@ class FormDraftDaoInstrumentedTest {
     @Test
     fun insertConflictNeverReplacesExistingDraft(): Unit = runBlocking {
         val original = draft("draft-insert")
-        assertTrue(dao.insertIfAbsent(original) > 0L)
+        assertEquals(1, insert(original))
         val conflicting = original.copy(
             ciphertext = ByteArray(16) { 9 },
             updatedAtEpochMillis = 150L
         )
-        assertEquals(-1L, dao.insertIfAbsent(conflicting))
+        assertEquals(0, insert(conflicting))
         assertEquals(
             original.ciphertext.toList(),
             dao.findByIdentity("draft-insert", "module-a", "form-a")?.ciphertext?.toList()
@@ -91,6 +91,36 @@ class FormDraftDaoInstrumentedTest {
             now = 130L
         ))
         assertTrue(dao.findByIdentity("draft-cas", "module-a", "form-a") == null)
+    }
+
+    private suspend fun insert(entity: FormDraftEntity): Int =
+        dao.insertActiveIfAbsent(
+            draftId = entity.draftId,
+            moduleId = entity.moduleId,
+            formId = entity.formId,
+            schemaVersion = entity.schemaVersion,
+            mode = entity.mode,
+            privacyLevel = entity.privacyLevel,
+            keyId = entity.keyId,
+            payloadFormatVersion = entity.payloadFormatVersion,
+            nonce = entity.nonce,
+            ciphertext = entity.ciphertext,
+            createdAtEpochMillis = entity.createdAtEpochMillis,
+            updatedAtEpochMillis = entity.updatedAtEpochMillis,
+            expiresAtEpochMillis = entity.expiresAtEpochMillis,
+            status = entity.status
+        )
+
+    @Test
+    fun daoCannotInsertSubmittedDraft(): Unit = runBlocking {
+        assertEquals(0, insert(draft("draft-forged-submitted").copy(status = "SUBMITTED")))
+        assertTrue(
+            dao.findByIdentity(
+                "draft-forged-submitted",
+                "module-a",
+                "form-a"
+            ) == null
+        )
     }
 
     private suspend fun FormDraftDao.updateFromSnapshot(
