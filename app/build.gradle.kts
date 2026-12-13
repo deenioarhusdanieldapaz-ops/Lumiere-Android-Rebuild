@@ -41,13 +41,13 @@ tasks.register("verifyRoomSchemaExport") {
         val providersGetter = kspTask.javaClass.methods
             .firstOrNull { it.name == "getCommandLineArgumentProviders" }
         val argumentProviders = providersGetter?.invoke(kspTask) as? Iterable<*>
-        val roomArguments = argumentProviders.orEmpty().flatMap { provider ->
+        val providerList: List<*> = argumentProviders?.toList() ?: emptyList<Any?>()
+        val roomArguments = providerList.flatMap { provider: Any? ->
             val argumentsMethod = provider?.javaClass?.methods
                 ?.firstOrNull { it.name == "asArguments" && it.parameterCount == 0 }
-            (argumentsMethod?.invoke(provider) as? Iterable<*>)
-                ?.filterIsInstance<String>()
-                .orEmpty()
-        }.filter { it.contains("room.internal.schema") }
+            val arguments = argumentsMethod?.invoke(provider) as? Iterable<*>
+            arguments?.filterIsInstance<String>() ?: emptyList()
+        }.filter { argument -> argument.contains("room.internal.schema") }
         logger.lifecycle("ROOM_SCHEMA_DIAGNOSTIC: KSP task=${kspTask.javaClass.name}")
         logger.lifecycle("ROOM_SCHEMA_DIAGNOSTIC: Room KSP arguments=$roomArguments")
 
