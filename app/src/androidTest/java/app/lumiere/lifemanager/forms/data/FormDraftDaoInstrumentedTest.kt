@@ -111,7 +111,9 @@ class FormDraftDaoInstrumentedTest {
         updatedAtEpochMillis = replacement.updatedAtEpochMillis,
         expiresAtEpochMillis = replacement.expiresAtEpochMillis,
         nowEpochMillis = now,
+        expectedCreatedAtEpochMillis = expected.createdAtEpochMillis,
         expectedUpdatedAtEpochMillis = expected.updatedAtEpochMillis,
+        expectedKeyId = expected.keyId,
         expectedNonce = expected.nonce,
         expectedCiphertext = expected.ciphertext
     )
