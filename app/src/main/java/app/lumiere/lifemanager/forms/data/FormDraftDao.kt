@@ -58,7 +58,7 @@ interface FormDraftDao {
         updatedAtEpochMillis: Long,
         expiresAtEpochMillis: Long,
         status: String
-    ): Int
+    ): Long
 
     /**
      * Compare-and-set update. The previous timestamp, nonce and ciphertext identify
