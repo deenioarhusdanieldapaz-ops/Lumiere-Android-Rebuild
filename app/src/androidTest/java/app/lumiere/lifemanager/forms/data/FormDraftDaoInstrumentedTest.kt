@@ -2,9 +2,14 @@ package app.lumiere.lifemanager.forms.data
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.lumiere.lifemanager.AppDatabase
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -77,20 +82,78 @@ class FormDraftDaoInstrumentedTest {
             updatedAtEpochMillis = 120L
         )
 
-        assertEquals(1, dao.updateFromSnapshot(firstUpdate, original, now = 110L))
-        assertEquals(0, dao.updateFromSnapshot(competingUpdate, original, now = 110L))
-        assertEquals(
-            firstUpdate.ciphertext.toList(),
-            dao.findByIdentity("draft-cas", "module-a", "form-a")?.ciphertext?.toList()
+        val startWriters = CompletableDeferred<Unit>()
+        val writers = listOf(firstUpdate, competingUpdate).map { replacement ->
+            async(Dispatchers.IO) {
+                startWriters.await()
+                dao.updateFromSnapshot(replacement, original, now = 110L)
+            }
+        }
+        startWriters.complete(Unit)
+        val writerResults = writers.awaitAll()
+        assertEquals(1, writerResults.count { it == 1 })
+        assertEquals(1, writerResults.count { it == 0 })
+        val storedAfterWriters =
+            dao.findByIdentity("draft-cas", "module-a", "form-a")
+        assertTrue(
+            storedAfterWriters?.ciphertext?.contentEquals(firstUpdate.ciphertext) == true ||
+                storedAfterWriters?.ciphertext?.contentEquals(competingUpdate.ciphertext) == true
         )
 
-        assertEquals(1, dao.deleteExplicitly("draft-cas", "module-a", "form-a"))
-        assertEquals(0, dao.updateFromSnapshot(
-            competingUpdate,
-            firstUpdate,
-            now = 130L
-        ))
+        val discardStart = CompletableDeferred<Unit>()
+        val staleUpdate = async(Dispatchers.IO) {
+            discardStart.await()
+            dao.updateFromSnapshot(competingUpdate, storedAfterWriters!!, now = 130L)
+        }
+        val concurrentDiscard = async(Dispatchers.IO) {
+            discardStart.await()
+            dao.deleteExplicitly("draft-cas", "module-a", "form-a")
+        }
+        discardStart.complete(Unit)
+        val staleResult = staleUpdate.await()
+        assertTrue(staleResult == 0 || staleResult == 1)
+        assertEquals(1, concurrentDiscard.await())
         assertTrue(dao.findByIdentity("draft-cas", "module-a", "form-a") == null)
+
+        val transactionRead = CompletableDeferred<Unit>()
+        val allowTransactionalInsert = CompletableDeferred<Unit>()
+        val transactionalCreate = async(Dispatchers.IO) {
+            database.withTransaction {
+                assertTrue(dao.findByIdForWrite("draft-transaction-race") == null)
+                transactionRead.complete(Unit)
+                allowTransactionalInsert.await()
+                dao.insertActiveIfAbsent(
+                    draftId = "draft-transaction-race",
+                    moduleId = "module-a",
+                    formId = "form-a",
+                    schemaVersion = 1,
+                    mode = "QUICK",
+                    privacyLevel = "L1",
+                    keyId = "key-transaction-race",
+                    payloadFormatVersion = 1,
+                    nonce = ByteArray(12),
+                    ciphertext = ByteArray(24),
+                    createdAtEpochMillis = 100L,
+                    updatedAtEpochMillis = 100L,
+                    expiresAtEpochMillis = 500L,
+                    status = "ACTIVE"
+                )
+            }
+        }
+        transactionRead.await()
+        val discardDuringCreate = async(Dispatchers.IO) {
+            dao.deleteExplicitly("draft-transaction-race", "module-a", "form-a")
+        }
+        allowTransactionalInsert.complete(Unit)
+        assertEquals(1, transactionalCreate.await())
+        discardDuringCreate.await()
+        assertTrue(
+            dao.findByIdentity(
+                "draft-transaction-race",
+                "module-a",
+                "form-a"
+            ) == null
+        )
     }
 
     private suspend fun insert(entity: FormDraftEntity): Int =
