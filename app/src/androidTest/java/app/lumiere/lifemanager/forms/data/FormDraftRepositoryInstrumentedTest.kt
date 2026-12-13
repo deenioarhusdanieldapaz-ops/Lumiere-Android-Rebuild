@@ -9,6 +9,7 @@ import app.lumiere.lifemanager.forms.domain.FormMode
 import app.lumiere.lifemanager.forms.domain.FormPrivacyLevel
 import app.lumiere.lifemanager.forms.domain.FormValue
 import java.security.GeneralSecurityException
+import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,7 +29,7 @@ class FormDraftRepositoryInstrumentedTest {
     @Test
     fun encryptedDraftRoundTripsUpdatesAndEnforcesIdentity(): Unit = runBlocking {
         val repository = application.formDraftRepository
-        val draftId = "repository-integration-roundtrip"
+        val draftId = "repository-integration-roundtrip-${UUID.randomUUID()}"
         val now = System.currentTimeMillis()
         val original = payload("conteudo privado original")
 
@@ -119,7 +120,7 @@ class FormDraftRepositoryInstrumentedTest {
     fun authenticatedMetadataTamperingFailsClosed(): Unit = runBlocking {
         val app = application
         val repository = app.formDraftRepository
-        val draftId = "repository-integration-tamper"
+        val draftId = "repository-integration-tamper-${UUID.randomUUID()}"
         val now = System.currentTimeMillis()
 
         try {
@@ -159,7 +160,7 @@ class FormDraftRepositoryInstrumentedTest {
     fun expiredDraftIsMarkedAndNeverRestored(): Unit = runBlocking {
         val app = application
         val repository = app.formDraftRepository
-        val draftId = "repository-integration-expiry"
+        val draftId = "repository-integration-expiry-${UUID.randomUUID()}"
         val now = System.currentTimeMillis()
 
         try {
@@ -203,7 +204,7 @@ class FormDraftRepositoryInstrumentedTest {
     fun failedDraftInsertRollsBackNewDataKeyEnvelope(): Unit = runBlocking {
         val app = application
         val repository = app.formDraftRepository
-        val draftId = "repository-integration-rollback"
+        val draftId = "repository-integration-rollback-${UUID.randomUUID()}"
         val beforeCount = app.databaseLifecycleManager.withOperation { session ->
             session.database.securityKeyDao().countAllSecurityKeys()
         }
