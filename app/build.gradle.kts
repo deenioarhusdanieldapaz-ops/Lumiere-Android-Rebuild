@@ -34,11 +34,11 @@ android {
 }
 
 tasks.register("verifyRoomSchemaExport") {
-    dependsOn("kspDebugKotlin")
+    dependsOn("kspDebugKotlin", "copyRoomSchemas")
 
     doLast {
         val schemaFile = layout.projectDirectory
-            .file("schemas/debug/app.lumiere.lifemanager.AppDatabase/10.json")
+            .file("schemas/app.lumiere.lifemanager.AppDatabase/10.json")
             .asFile
         if (!schemaFile.isFile) {
             throw GradleException("Room schema export missing: ${schemaFile.path}")
