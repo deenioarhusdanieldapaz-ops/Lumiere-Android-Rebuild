@@ -146,7 +146,7 @@ class FormDraftDaoInstrumentedTest {
         }
         allowTransactionalInsert.complete(Unit)
         assertEquals(1, transactionalCreate.await())
-        discardDuringCreate.await()
+        assertEquals(1, discardDuringCreate.await())
         assertTrue(
             dao.findByIdentity(
                 "draft-transaction-race",
