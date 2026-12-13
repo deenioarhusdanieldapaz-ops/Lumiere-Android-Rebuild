@@ -40,7 +40,7 @@ class FormDraftDaoInstrumentedTest {
     @Test
     fun draftCanBeInsertedExpiredAndExplicitlyDiscarded(): Unit = runBlocking {
         val entity = draft("draft-1")
-        assertEquals(1, insert(entity))
+        assertEquals(1L, insert(entity))
         assertEquals(entity.draftId, dao.findByIdentity("draft-1", "module-a", "form-a")?.draftId)
         assertTrue(dao.findByIdentity("draft-1", "module-b", "form-a") == null)
         assertTrue(dao.findByIdentity("draft-1", "module-a", "form-b") == null)
@@ -54,12 +54,12 @@ class FormDraftDaoInstrumentedTest {
     @Test
     fun insertConflictNeverReplacesExistingDraft(): Unit = runBlocking {
         val original = draft("draft-insert")
-        assertEquals(1, insert(original))
+        assertEquals(1L, insert(original))
         val conflicting = original.copy(
             ciphertext = ByteArray(16) { 9 },
             updatedAtEpochMillis = 150L
         )
-        assertEquals(0, insert(conflicting))
+        assertEquals(0L, insert(conflicting))
         assertEquals(
             original.ciphertext.toList(),
             dao.findByIdentity("draft-insert", "module-a", "form-a")?.ciphertext?.toList()
@@ -69,7 +69,7 @@ class FormDraftDaoInstrumentedTest {
     @Test
     fun compareAndSetAllowsOnlyOneWriterAndCannotResurrectDiscardedDraft(): Unit = runBlocking {
         val original = draft("draft-cas")
-        assertTrue(dao.insertIfAbsent(original) > 0L)
+        assertEquals(1L, insert(original))
 
         val firstUpdate = original.copy(
             nonce = ByteArray(12) { 1 },
@@ -145,7 +145,7 @@ class FormDraftDaoInstrumentedTest {
             dao.deleteExplicitly("draft-transaction-race", "module-a", "form-a")
         }
         allowTransactionalInsert.complete(Unit)
-        assertEquals(1, transactionalCreate.await())
+        assertEquals(1L, transactionalCreate.await())
         assertEquals(1, discardDuringCreate.await())
         assertTrue(
             dao.findByIdentity(
@@ -156,7 +156,7 @@ class FormDraftDaoInstrumentedTest {
         )
     }
 
-    private suspend fun insert(entity: FormDraftEntity): Int =
+    private suspend fun insert(entity: FormDraftEntity): Long =
         dao.insertActiveIfAbsent(
             draftId = entity.draftId,
             moduleId = entity.moduleId,
