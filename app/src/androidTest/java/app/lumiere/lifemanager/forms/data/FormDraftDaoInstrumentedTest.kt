@@ -33,59 +33,103 @@ class FormDraftDaoInstrumentedTest {
     }
 
     @Test
-    fun draftCanBeSavedExpiredSubmittedAndExplicitlyDiscarded(): Unit = runBlocking {
-        val entity = FormDraftEntity(
-            draftId = "draft-1",
-            moduleId = "module-a",
-            formId = "form-a",
-            schemaVersion = 1,
-            mode = "QUICK",
-            privacyLevel = "L1",
-            keyId = "key-1",
-            payloadFormatVersion = 1,
-            nonce = ByteArray(12) { it.toByte() },
-            ciphertext = ByteArray(32) { (it + 1).toByte() },
-            createdAtEpochMillis = 100L,
-            updatedAtEpochMillis = 100L,
-            expiresAtEpochMillis = 200L,
-            status = "ACTIVE"
-        )
-        dao.save(entity)
+    fun draftCanBeInsertedExpiredAndExplicitlyDiscarded(): Unit = runBlocking {
+        val entity = draft("draft-1")
+        assertTrue(dao.insertIfAbsent(entity) > 0L)
         assertEquals(entity.draftId, dao.findByIdentity("draft-1", "module-a", "form-a")?.draftId)
         assertTrue(dao.findByIdentity("draft-1", "module-b", "form-a") == null)
         assertTrue(dao.findByIdentity("draft-1", "module-a", "form-b") == null)
         assertEquals(1, dao.expireDue(201L))
         assertEquals("EXPIRED", dao.findByIdentity("draft-1", "module-a", "form-a")?.status)
-        assertEquals(0, dao.markSubmitted("draft-1", "module-b", "form-a", 202L))
         assertEquals(0, dao.deleteExplicitly("draft-1", "module-b", "form-a"))
         assertEquals(1, dao.deleteExplicitly("draft-1", "module-a", "form-a"))
         assertTrue(dao.findByIdentity("draft-1", "module-a", "form-a") == null)
     }
 
     @Test
-    fun activeDraftCanOnlyBecomeSubmittedThroughExplicitStateTransition(): Unit = runBlocking {
-        dao.save(
-            FormDraftEntity(
-                draftId = "draft-2",
-                moduleId = "module-a",
-                formId = "form-a",
-                schemaVersion = 1,
-                mode = "FULL",
-                privacyLevel = "L2",
-                keyId = "key-2",
-                payloadFormatVersion = 1,
-                nonce = ByteArray(12),
-                ciphertext = ByteArray(16),
-                createdAtEpochMillis = 100L,
-                updatedAtEpochMillis = 100L,
-                expiresAtEpochMillis = 500L,
-                status = "ACTIVE"
-            )
+    fun insertConflictNeverReplacesExistingDraft(): Unit = runBlocking {
+        val original = draft("draft-insert")
+        assertTrue(dao.insertIfAbsent(original) > 0L)
+        val conflicting = original.copy(
+            ciphertext = ByteArray(16) { 9 },
+            updatedAtEpochMillis = 150L
         )
-        assertEquals(0, dao.markSubmitted("draft-2", "module-b", "form-a", 300L))
-        assertEquals("ACTIVE", dao.findByIdentity("draft-2", "module-a", "form-a")?.status)
-        assertEquals(1, dao.markSubmitted("draft-2", "module-a", "form-a", 301L))
-        assertEquals("SUBMITTED", dao.findByIdentity("draft-2", "module-a", "form-a")?.status)
-        assertEquals(0, dao.markSubmitted("draft-2", "module-a", "form-a", 302L))
+        assertEquals(-1L, dao.insertIfAbsent(conflicting))
+        assertEquals(
+            original.ciphertext.toList(),
+            dao.findByIdentity("draft-insert", "module-a", "form-a")?.ciphertext?.toList()
+        )
     }
+
+    @Test
+    fun compareAndSetAllowsOnlyOneWriterAndCannotResurrectDiscardedDraft(): Unit = runBlocking {
+        val original = draft("draft-cas")
+        assertTrue(dao.insertIfAbsent(original) > 0L)
+
+        val firstUpdate = original.copy(
+            nonce = ByteArray(12) { 1 },
+            ciphertext = ByteArray(24) { 2 },
+            updatedAtEpochMillis = 120L
+        )
+        val competingUpdate = original.copy(
+            nonce = ByteArray(12) { 3 },
+            ciphertext = ByteArray(24) { 4 },
+            updatedAtEpochMillis = 120L
+        )
+
+        assertEquals(1, dao.updateFromSnapshot(firstUpdate, original, now = 110L))
+        assertEquals(0, dao.updateFromSnapshot(competingUpdate, original, now = 110L))
+        assertEquals(
+            firstUpdate.ciphertext.toList(),
+            dao.findByIdentity("draft-cas", "module-a", "form-a")?.ciphertext?.toList()
+        )
+
+        assertEquals(1, dao.deleteExplicitly("draft-cas", "module-a", "form-a"))
+        assertEquals(0, dao.updateFromSnapshot(
+            competingUpdate,
+            firstUpdate,
+            now = 130L
+        ))
+        assertTrue(dao.findByIdentity("draft-cas", "module-a", "form-a") == null)
+    }
+
+    private suspend fun FormDraftDao.updateFromSnapshot(
+        replacement: FormDraftEntity,
+        expected: FormDraftEntity,
+        now: Long
+    ): Int = updateIfUnchanged(
+        draftId = replacement.draftId,
+        moduleId = replacement.moduleId,
+        formId = replacement.formId,
+        schemaVersion = replacement.schemaVersion,
+        mode = replacement.mode,
+        privacyLevel = replacement.privacyLevel,
+        keyId = replacement.keyId,
+        payloadFormatVersion = replacement.payloadFormatVersion,
+        nonce = replacement.nonce,
+        ciphertext = replacement.ciphertext,
+        updatedAtEpochMillis = replacement.updatedAtEpochMillis,
+        expiresAtEpochMillis = replacement.expiresAtEpochMillis,
+        nowEpochMillis = now,
+        expectedUpdatedAtEpochMillis = expected.updatedAtEpochMillis,
+        expectedNonce = expected.nonce,
+        expectedCiphertext = expected.ciphertext
+    )
+
+    private fun draft(draftId: String) = FormDraftEntity(
+        draftId = draftId,
+        moduleId = "module-a",
+        formId = "form-a",
+        schemaVersion = 1,
+        mode = "QUICK",
+        privacyLevel = "L1",
+        keyId = "key-$draftId",
+        payloadFormatVersion = 1,
+        nonce = ByteArray(12) { it.toByte() },
+        ciphertext = ByteArray(32) { (it + 1).toByte() },
+        createdAtEpochMillis = 100L,
+        updatedAtEpochMillis = 100L,
+        expiresAtEpochMillis = 500L,
+        status = "ACTIVE"
+    )
 }
