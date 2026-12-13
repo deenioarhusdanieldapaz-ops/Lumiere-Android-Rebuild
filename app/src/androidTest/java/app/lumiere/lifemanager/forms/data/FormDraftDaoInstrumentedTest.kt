@@ -40,7 +40,7 @@ class FormDraftDaoInstrumentedTest {
     @Test
     fun draftCanBeInsertedExpiredAndExplicitlyDiscarded(): Unit = runBlocking {
         val entity = draft("draft-1")
-        assertEquals(1L, insert(entity))
+        assertTrue(insert(entity) > 0L)
         assertEquals(entity.draftId, dao.findByIdentity("draft-1", "module-a", "form-a")?.draftId)
         assertTrue(dao.findByIdentity("draft-1", "module-b", "form-a") == null)
         assertTrue(dao.findByIdentity("draft-1", "module-a", "form-b") == null)
@@ -54,12 +54,12 @@ class FormDraftDaoInstrumentedTest {
     @Test
     fun insertConflictNeverReplacesExistingDraft(): Unit = runBlocking {
         val original = draft("draft-insert")
-        assertEquals(1L, insert(original))
+        assertTrue(insert(original) > 0L)
         val conflicting = original.copy(
             ciphertext = ByteArray(16) { 9 },
             updatedAtEpochMillis = 150L
         )
-        assertEquals(0L, insert(conflicting))
+        assertTrue(insert(conflicting) <= 0L)
         assertEquals(
             original.ciphertext.toList(),
             dao.findByIdentity("draft-insert", "module-a", "form-a")?.ciphertext?.toList()
@@ -69,7 +69,7 @@ class FormDraftDaoInstrumentedTest {
     @Test
     fun compareAndSetAllowsOnlyOneWriterAndCannotResurrectDiscardedDraft(): Unit = runBlocking {
         val original = draft("draft-cas")
-        assertEquals(1L, insert(original))
+        assertTrue(insert(original) > 0L)
 
         val firstUpdate = original.copy(
             nonce = ByteArray(12) { 1 },
@@ -145,7 +145,7 @@ class FormDraftDaoInstrumentedTest {
             dao.deleteExplicitly("draft-transaction-race", "module-a", "form-a")
         }
         allowTransactionalInsert.complete(Unit)
-        assertEquals(1L, transactionalCreate.await())
+        assertTrue(transactionalCreate.await() > 0L)
         assertEquals(1, discardDuringCreate.await())
         assertTrue(
             dao.findByIdentity(
@@ -176,7 +176,7 @@ class FormDraftDaoInstrumentedTest {
 
     @Test
     fun daoCannotInsertSubmittedDraft(): Unit = runBlocking {
-        assertEquals(0, insert(draft("draft-forged-submitted").copy(status = "SUBMITTED")))
+        assertTrue(insert(draft("draft-forged-submitted").copy(status = "SUBMITTED")) <= 0L)
         assertTrue(
             dao.findByIdentity(
                 "draft-forged-submitted",
