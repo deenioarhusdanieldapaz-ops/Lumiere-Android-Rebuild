@@ -135,7 +135,9 @@ class FormDraftRepository(
                         updatedAtEpochMillis = entity.updatedAtEpochMillis,
                         expiresAtEpochMillis = entity.expiresAtEpochMillis,
                         nowEpochMillis = now,
+                        expectedCreatedAtEpochMillis = existing.createdAtEpochMillis,
                         expectedUpdatedAtEpochMillis = existing.updatedAtEpochMillis,
+                        expectedKeyId = existing.keyId,
                         expectedNonce = existing.nonce,
                         expectedCiphertext = existing.ciphertext
                     )
