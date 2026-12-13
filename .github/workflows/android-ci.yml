@@ -127,6 +127,7 @@ jobs:
 
       - name: Report resolved KSP processor classpath
         id: processor_classpath
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -136,6 +137,7 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/room-dependencies.log"
 
       - name: Inspect Room provider descriptor and ServiceLoader discovery
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
