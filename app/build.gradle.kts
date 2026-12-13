@@ -40,8 +40,21 @@ tasks.register("verifyRoomSchemaExport") {
         val kspTask = tasks.named("kspDebugKotlin").get()
         val providersGetter = kspTask.javaClass.methods
             .firstOrNull { it.name == "getCommandLineArgumentProviders" }
-        val argumentProviders = providersGetter?.invoke(kspTask) as? Iterable<*>
+        val argumentProvidersValue = providersGetter?.invoke(kspTask)
+        val argumentProviders = when (argumentProvidersValue) {
+            is Iterable<*> -> argumentProvidersValue
+            null -> null
+            else -> {
+                val getOrNullMethod = argumentProvidersValue.javaClass.methods
+                    .firstOrNull { it.name == "getOrNull" && it.parameterCount == 0 }
+                getOrNullMethod?.invoke(argumentProvidersValue) as? Iterable<*>
+            }
+        }
         val providerList: List<*> = argumentProviders?.toList() ?: emptyList<Any?>()
+        logger.lifecycle(
+            "ROOM_SCHEMA_DIAGNOSTIC: argument provider container=" +
+                (argumentProvidersValue?.javaClass?.name ?: "unavailable")
+        )
         val roomArguments = providerList.flatMap { provider: Any? ->
             val argumentsMethod = provider?.javaClass?.methods
                 ?.firstOrNull { it.name == "asArguments" && it.parameterCount == 0 }
