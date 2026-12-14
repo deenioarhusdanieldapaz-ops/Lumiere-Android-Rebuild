@@ -86,6 +86,11 @@ class ApprovalRepository(
                             SubmissionStatus.BLOCKED, reasonCode = "ACTION_NOT_SUBMITTABLE"
                         )
                     }
+                    if (approvals.get(approvalId) != null) {
+                        return@withTransaction SubmissionOutcome(
+                            SubmissionStatus.BLOCKED, reasonCode = "APPROVAL_ID_ALREADY_USED"
+                        )
+                    }
                     approvals.insert(
                         ActionApprovalEntity(
                             approvalId = approvalId,
@@ -120,6 +125,11 @@ class ApprovalRepository(
                     ) {
                         return@withTransaction SubmissionOutcome(
                             SubmissionStatus.BLOCKED, reasonCode = "INVALID_POLICY_EVIDENCE"
+                        )
+                    }
+                    if (approvals.get(evidence.evidenceId) != null) {
+                        return@withTransaction SubmissionOutcome(
+                            SubmissionStatus.BLOCKED, reasonCode = "AUTHORIZATION_EVIDENCE_ALREADY_USED"
                         )
                     }
                     approvals.insert(
@@ -168,6 +178,8 @@ class ApprovalRepository(
             require(purpose.isNotBlank() && actionVersion > 0L)
             require(dataRevision >= 0L && expiresAt > now)
 
+            if (approvals.get(approvalId) != null)
+                return@withTransaction ApprovalResult.NOT_READY
             val action = actions.get(actionId)
                 ?: return@withTransaction ApprovalResult.NOT_FOUND
             if (action.state != ActionState.APPROVAL_REQUIRED.name)
@@ -424,7 +436,13 @@ class ApprovalRepository(
             ?: return RevalidationResult.NOT_FOUND
         if (action.actionVersion != item.actionVersion ||
             request.actionVersion != item.actionVersion
-        ) return RevalidationResult.VERSION_MISMATCH
+        ) {
+            transitionApproval(
+                item.approvalId, expectedStatus, ApprovalStatus.INVALIDATED,
+                item.approvedAtEpochMillis
+            )
+            return RevalidationResult.VERSION_MISMATCH
+        }
         if (action.dataRevision != item.dataRevision ||
             request.dataRevision != item.dataRevision
         ) {

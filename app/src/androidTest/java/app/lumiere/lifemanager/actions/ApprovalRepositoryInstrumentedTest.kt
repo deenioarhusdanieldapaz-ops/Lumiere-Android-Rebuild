@@ -438,6 +438,91 @@ class ApprovalRepositoryInstrumentedTest {
     }
 
     @Test
+    fun defaultProviderDeniesStrictAutomaticExecution(): Unit = runBlocking {
+        val db = database()
+        try {
+            seedProposedAction(db)
+            val repository = ApprovalRepository(db)
+            val outcome = repository.submit(
+                mode = SubmissionMode.STRICT,
+                approvalId = "no-auto-approval",
+                actionId = "action-1",
+                actionVersion = 1L,
+                dataRevision = 1L,
+                purpose = "EXECUTE_TASK",
+                principalId = "test-owner",
+                scopeId = "test-scope",
+                now = 20L,
+                expiresAt = 900L
+            )
+            assertEquals(SubmissionStatus.BLOCKED, outcome.status)
+            assertEquals(
+                ActionState.PROPOSED.name,
+                db.actionStateDao().get("action-1")?.state
+            )
+            assertEquals(null, db.actionApprovalDao().get("no-auto-approval"))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun changedVersionInvalidatesPreviouslyIssuedPolicyEvidence(): Unit = runBlocking {
+        val db = database()
+        try {
+            seedProposedAction(db)
+            val repository = repository(db)
+            val submission = repository.submit(
+                mode = SubmissionMode.STRICT,
+                approvalId = "unused",
+                actionId = "action-1",
+                actionVersion = 1L,
+                dataRevision = 1L,
+                purpose = "EXECUTE_TASK",
+                principalId = "test-owner",
+                scopeId = "test-scope",
+                now = 20L,
+                expiresAt = 900L
+            )
+            val evidenceId = submission.authorizationEvidenceId!!
+            db.actionStateDao().compareAndSet(
+                "action-1",
+                ActionState.PROPOSED.name,
+                1L,
+                ActionState.PROPOSED.name,
+                2L,
+                1L,
+                25L,
+                "VERSION_CHANGED"
+            )
+            val request = RevalidationRequest(
+                approvalId = evidenceId,
+                actionId = "action-1",
+                actionVersion = 1L,
+                dataRevision = 1L,
+                purpose = "EXECUTE_TASK",
+                nowEpochMillis = 30L,
+                permissionGranted = true,
+                hasConflict = false,
+                mode = SubmissionMode.STRICT,
+                authorizationEvidenceId = evidenceId,
+                principalId = "test-owner",
+                scopeId = "test-scope"
+            )
+            assertEquals(
+                RevalidationResult.VERSION_MISMATCH,
+                repository.revalidate(request)
+            )
+            assertEquals(
+                ApprovalStatus.INVALIDATED.name,
+                db.actionApprovalDao().get(evidenceId)?.status
+            )
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun rejectedApprovalCannotBeApprovedLater(): Unit = runBlocking {
         val db = database()
         try {
