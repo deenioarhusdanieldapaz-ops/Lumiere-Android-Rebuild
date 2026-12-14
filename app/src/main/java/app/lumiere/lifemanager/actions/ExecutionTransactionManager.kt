@@ -230,8 +230,7 @@ class ExecutionTransactionManager(
                 newActionVersion = action.actionVersion,
                 newDataRevision = action.dataRevision,
                 updatedAt = now,
-                reasonCode = "EXECUTION_PERSISTED",
-                details = "authorizationOrigin=${request.revalidation.mode};authorizationReference=${request.revalidation.approvalId}"
+                reasonCode = "EXECUTION_PERSISTED"
             )
 
             check(changed == 1) {
@@ -264,7 +263,8 @@ class ExecutionTransactionManager(
                 correlationId = request.correlationId,
                 fromState = ActionState.EXECUTING.name,
                 toState = ActionState.EXECUTED.name,
-                reasonCode = "EXECUTION_PERSISTED"
+                reasonCode = "EXECUTION_PERSISTED",
+                details = "authorizationOrigin=${request.revalidation.mode};authorizationReference=${request.revalidation.approvalId}"
             )
 
             ExecutionResult(
