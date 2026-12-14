@@ -1,7 +1,11 @@
 package app.lumiere.lifemanager.actions
 
 enum class ApprovalStatus {
-    PENDING, APPROVED, REJECTED, INVALIDATED, EXPIRED, REVOKED, CONSUMED
+    PENDING, APPROVED, POLICY_AUTHORIZED, REJECTED, INVALIDATED, EXPIRED, REVOKED, CONSUMED
+}
+
+enum class SubmissionMode {
+    STRICT, APPROVAL
 }
 
 enum class ApprovalResult {
@@ -25,6 +29,12 @@ data class RevalidationRequest(
     val dataRevision: Long,
     val purpose: String,
     val nowEpochMillis: Long,
+    @Deprecated("Não é prova de autorização; ignorado pela política.")
     val permissionGranted: Boolean,
-    val hasConflict: Boolean
+    @Deprecated("Não é prova de ausência de conflito; ignorado pela política.")
+    val hasConflict: Boolean,
+    val mode: SubmissionMode = SubmissionMode.APPROVAL,
+    val authorizationEvidenceId: String? = null,
+    val principalId: String = "",
+    val scopeId: String = ""
 )
