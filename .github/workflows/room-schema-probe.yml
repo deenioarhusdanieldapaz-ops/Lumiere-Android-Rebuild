@@ -1,6 +1,8 @@
 name: Room Schema KSP Probe
 
 on:
+  push:
+    branches: [fase4-bloco1-cartao-universal]
   workflow_dispatch:
 
 permissions:
