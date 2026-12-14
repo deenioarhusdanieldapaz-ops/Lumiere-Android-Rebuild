@@ -4,6 +4,8 @@ import app.lumiere.lifemanager.DatabaseLifecycleManager
 
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -104,6 +106,13 @@ class KeyRotationManager(
                 "A versão de destino tem de ser superior à versão ativa."
             }
             requireMasterKey(sourceVersion)
+
+            // Evita provisionar uma chave mestra de destino quando já existe
+            // uma rotação pendente. A transação abaixo continua a ser a
+            // autoridade final contra corridas entre operações.
+            check(activeDao.countUnfinishedRotations() == 0) {
+                "Já existe uma operação de rotação por concluir."
+            }
 
             if (keyManagement.getExistingMasterKey(targetVersion) == null) {
                 keyManagement.createMasterKey(targetVersion)
@@ -225,6 +234,24 @@ class KeyRotationManager(
             return@withActiveDao activeDao.getRotation(operationId)
                 ?: error("O registo da rotação desapareceu.")
         } catch (cancelled: CancellationException) {
+            // A transação Room em curso é revertida se a coroutine for
+            // cancelada. Atualiza o estado fora do contexto cancelado para
+            // que a próxima execução encontre uma rotação retomável.
+            withContext(NonCancellable) {
+                val latest = activeDao.getRotation(operationId)
+                if (latest?.status == "IN_PROGRESS") {
+                    activeDao.pauseRotationIfUnchanged(
+                        operationId = latest.operationId,
+                        sourceVersion = latest.sourceVersion,
+                        targetVersion = latest.targetVersion,
+                        totalEnvelopeCount = latest.totalEnvelopeCount,
+                        expectedProcessedCount = latest.processedEnvelopeCount,
+                        expectedLastProcessedKeyId = latest.lastProcessedKeyId,
+                        updatedAtEpochMillis = clock(),
+                        lastErrorCode = "CANCELLED"
+                    )
+                }
+            }
             throw cancelled
         } catch (error: Exception) {
             val latest = activeDao.getRotation(operationId)

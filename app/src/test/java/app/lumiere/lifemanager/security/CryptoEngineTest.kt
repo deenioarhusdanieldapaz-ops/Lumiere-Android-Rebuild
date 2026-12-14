@@ -249,6 +249,57 @@ class CryptoEngineTest {
     }
 
 
+
+    @Test
+    fun authenticatedContextRejectsChangesToFormMetadata() {
+        val key = newKey()
+        val originalContext = listOf(
+            "draft-9", "module-a", "form-a", "schema-2",
+            "payload-1", "L2", "FULL", "created-100", "expires-900"
+        ).joinToString("|").toByteArray()
+        val encrypted = CryptoEngine.encrypt(
+            "sensitive form values".toByteArray(),
+            key,
+            "draft-key",
+            originalContext
+        )
+
+        val changedContexts = listOf(
+            "draft-10|module-a|form-a|schema-2|payload-1|L2|FULL|created-100|expires-900",
+            "draft-9|module-b|form-a|schema-2|payload-1|L2|FULL|created-100|expires-900",
+            "draft-9|module-a|form-b|schema-2|payload-1|L2|FULL|created-100|expires-900",
+            "draft-9|module-a|form-a|schema-3|payload-1|L2|FULL|created-100|expires-900",
+            "draft-9|module-a|form-a|schema-2|payload-1|L3|FULL|created-100|expires-900",
+            "draft-9|module-a|form-a|schema-2|payload-1|L2|QUICK|created-100|expires-900",
+            "draft-9|module-a|form-a|schema-2|payload-1|L2|FULL|created-101|expires-900",
+            "draft-9|module-a|form-a|schema-2|payload-1|L2|FULL|created-100|expires-901"
+        )
+
+        changedContexts.forEach { context ->
+            assertThrows(AEADBadTagException::class.java) {
+                CryptoEngine.decrypt(
+                    encrypted,
+                    key,
+                    "draft-key",
+                    context.toByteArray()
+                )
+            }
+        }
+    }
+
+    @Test
+    fun authenticatedContextCannotExceedMaximumSize() {
+        val key = newKey()
+        assertThrows(IllegalArgumentException::class.java) {
+            CryptoEngine.encrypt(
+                byteArrayOf(1),
+                key,
+                "draft-key",
+                ByteArray(4097)
+            )
+        }
+    }
+
     @Test
     fun authenticatedContextBindsCiphertextToDraftIdentityAndVersion() {
         val key = newKey()

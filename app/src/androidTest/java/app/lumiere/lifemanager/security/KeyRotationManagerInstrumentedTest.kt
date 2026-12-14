@@ -202,6 +202,24 @@ class KeyRotationManagerInstrumentedTest {
         assertArrayEquals(originalKeyBytes, recoveredKey.encoded)
     }
 
+
+    @Test
+    fun rejectedConcurrentRotationDoesNotProvisionUnusedMasterKey(): Unit = runBlocking {
+        manager.startRotation(2)
+
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                manager.startRotation(3)
+            }
+        }
+
+        assertFalse(
+            "A chave mestra de destino não deve ser criada quando a rotação é recusada.",
+            keyManagement.hasMasterKey(3)
+        )
+        assertEquals(1, dao.countUnfinishedRotations())
+    }
+
     @Test
     fun emptyRotationCompletesWithoutProcessingEnvelopes(): Unit = runBlocking {
         val rotation = manager.startRotation(2)
