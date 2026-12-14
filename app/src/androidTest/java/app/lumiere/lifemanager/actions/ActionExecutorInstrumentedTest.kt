@@ -22,6 +22,25 @@ class ActionExecutorInstrumentedTest {
     private lateinit var approvals: ApprovalRepository
     private lateinit var executor: ActionExecutor
 
+    private fun trustedTestProvider(): ActionAuthorizationProvider =
+        ActionAuthorizationProvider { context, presentedEvidenceId ->
+            val evidenceId = presentedEvidenceId ?: "evidence-${context.actionId}"
+            AuthorizationDecision.Authorized(
+                AuthorizationEvidence(
+                    evidenceId = evidenceId,
+                    policyId = "test-policy",
+                    policyVersion = 1L,
+                    actionId = context.actionId,
+                    actionVersion = context.actionVersion,
+                    dataRevision = context.dataRevision,
+                    purpose = context.purpose,
+                    principalId = context.principalId,
+                    scopeId = context.scopeId,
+                    expiresAtEpochMillis = maxOf(context.nowEpochMillis + 10_000L, 100_000L)
+                )
+            )
+        }
+
     @Before
     fun setUp() {
         val context: Context =

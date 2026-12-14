@@ -134,7 +134,11 @@ class ExecutionTransactionManager(
             )
 
             if (previous != null) {
-                return@withTransaction if (previous.actionId == actionId) {
+                return@withTransaction if (
+                    previous.actionId == actionId &&
+                    previous.approvalId == request.revalidation.approvalId &&
+                    previous.correlationId == request.correlationId
+                ) {
                     ExecutionResult(
                         ExecutionStatus.ALREADY_EXECUTED,
                         actionId,

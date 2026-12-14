@@ -61,12 +61,20 @@ class ApprovalRepository(
             }
 
             when (decision) {
-                AuthorizationDecision.Denied -> SubmissionOutcome(
-                    SubmissionStatus.BLOCKED, reasonCode = "AUTHORIZATION_DENIED"
-                )
-                AuthorizationDecision.Conflict -> SubmissionOutcome(
-                    SubmissionStatus.CONFLICT, reasonCode = "ACTION_CONFLICT"
-                )
+                AuthorizationDecision.Denied -> {
+                    ActionAuditRecorder.record(
+                        database, actionId, "SUBMISSION_BLOCKED", now,
+                        reasonCode = "AUTHORIZATION_DENIED"
+                    )
+                    SubmissionOutcome(SubmissionStatus.BLOCKED, reasonCode = "AUTHORIZATION_DENIED")
+                }
+                AuthorizationDecision.Conflict -> {
+                    ActionAuditRecorder.record(
+                        database, actionId, "SUBMISSION_BLOCKED", now,
+                        reasonCode = "ACTION_CONFLICT"
+                    )
+                    SubmissionOutcome(SubmissionStatus.CONFLICT, reasonCode = "ACTION_CONFLICT")
+                }
                 AuthorizationDecision.RequiresApproval -> {
                     if (action.state == ActionState.PROPOSED.name) {
                         check(transitionAction(
@@ -304,18 +312,28 @@ class ApprovalRepository(
                     attempts.getByExecutionId(request.executionId) != null
                 ) return@withTransaction ApprovalResult.CONSUMED
 
-                when (validate(revalidation, decision)) {
-                    RevalidationResult.READY -> Unit
-                    RevalidationResult.CONSUMED -> return@withTransaction ApprovalResult.CONSUMED
-                    RevalidationResult.EXPIRED -> return@withTransaction ApprovalResult.EXPIRED
-                    RevalidationResult.DATA_CHANGED -> return@withTransaction ApprovalResult.DATA_CHANGED
-                    RevalidationResult.VERSION_MISMATCH -> return@withTransaction ApprovalResult.VERSION_MISMATCH
-                    RevalidationResult.ACTION_MISMATCH -> return@withTransaction ApprovalResult.ACTION_MISMATCH
-                    RevalidationResult.PURPOSE_MISMATCH -> return@withTransaction ApprovalResult.PURPOSE_MISMATCH
-                    RevalidationResult.PERMISSION_DENIED -> return@withTransaction ApprovalResult.PERMISSION_DENIED
-                    RevalidationResult.CONFLICT -> return@withTransaction ApprovalResult.CONFLICT
-                    RevalidationResult.NOT_FOUND -> return@withTransaction ApprovalResult.NOT_FOUND
-                    else -> return@withTransaction ApprovalResult.NOT_READY
+                val validation = validate(revalidation, decision)
+                if (validation != RevalidationResult.READY) {
+                    ActionAuditRecorder.record(
+                        database, revalidation.actionId, "EXECUTION_BLOCKED",
+                        revalidation.nowEpochMillis,
+                        executionId = request.executionId,
+                        approvalId = revalidation.approvalId,
+                        correlationId = request.correlationId,
+                        reasonCode = validation.name
+                    )
+                    return@withTransaction when (validation) {
+                        RevalidationResult.CONSUMED -> ApprovalResult.CONSUMED
+                        RevalidationResult.EXPIRED -> ApprovalResult.EXPIRED
+                        RevalidationResult.DATA_CHANGED -> ApprovalResult.DATA_CHANGED
+                        RevalidationResult.VERSION_MISMATCH -> ApprovalResult.VERSION_MISMATCH
+                        RevalidationResult.ACTION_MISMATCH -> ApprovalResult.ACTION_MISMATCH
+                        RevalidationResult.PURPOSE_MISMATCH -> ApprovalResult.PURPOSE_MISMATCH
+                        RevalidationResult.PERMISSION_DENIED -> ApprovalResult.PERMISSION_DENIED
+                        RevalidationResult.CONFLICT -> ApprovalResult.CONFLICT
+                        RevalidationResult.NOT_FOUND -> ApprovalResult.NOT_FOUND
+                        else -> ApprovalResult.NOT_READY
+                    }
                 }
 
                 val item = approvals.get(revalidation.approvalId)

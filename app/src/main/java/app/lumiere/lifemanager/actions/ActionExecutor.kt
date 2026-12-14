@@ -96,9 +96,13 @@ class ActionExecutor private constructor(
                     approvalReference?.actionVersion == request.revalidation.actionVersion &&
                     approvalReference?.dataRevision == request.revalidation.dataRevision &&
                     approvalReference?.purpose == request.revalidation.purpose &&
-                    (request.revalidation.mode != SubmissionMode.STRICT ||
+                    (if (request.revalidation.mode == SubmissionMode.STRICT) {
                         approvalReference?.status == ApprovalStatus.POLICY_AUTHORIZED.name ||
-                        approvalReference?.status == ApprovalStatus.POLICY_CONSUMED.name)
+                            approvalReference?.status == ApprovalStatus.POLICY_CONSUMED.name
+                    } else {
+                        approvalReference?.status == ApprovalStatus.CONSUMED.name ||
+                            approvalReference?.status == ApprovalStatus.APPROVED.name
+                    })
 
                 return@withOperation PreparationResult.Finished(
                     if (!sameRequest) {
