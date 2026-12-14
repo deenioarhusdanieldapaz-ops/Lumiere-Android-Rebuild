@@ -26,6 +26,16 @@ class KeyEnvelopeTest {
     }
 
     @Test
+    fun changingPurposeInvalidatesEnvelopeAuthentication() {
+        val master = masterKey(7)
+        val generated = KeyEnvelope.create(master, purpose = "form_drafts")
+        val tampered = generated.envelope.copy(purpose = "other_purpose")
+        assertThrows(AEADBadTagException::class.java) {
+            KeyEnvelope.unwrap(tampered, master)
+        }
+    }
+
+    @Test
     fun wrongMasterKeyCannotUnwrapDataKey() {
         val generated = KeyEnvelope.create(masterKey(7))
 
@@ -63,7 +73,7 @@ class KeyEnvelopeTest {
     fun rewrapPreservesDataKeyAndIdentifier() {
         val oldMaster = masterKey(7)
         val newMaster = masterKey(9)
-        val generated = KeyEnvelope.create(oldMaster)
+        val generated = KeyEnvelope.create(oldMaster, purpose = "form_drafts")
 
         val rotated = KeyEnvelope.rewrap(
             generated.envelope,
@@ -77,6 +87,7 @@ class KeyEnvelopeTest {
         assertArrayEquals(generated.key.encoded, recovered.encoded)
         assertEquals(generated.keyId, rotated.keyId)
         assertEquals(2, rotated.wrappingKeyVersion)
+        assertEquals("form_drafts", rotated.purpose)
     }
 
     @Test
