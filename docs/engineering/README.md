@@ -8,6 +8,9 @@ gestão tecnológica, documentação e continuidade.
 - CODE_STANDARDS.md — organização e qualidade do código.
 - DEPENDENCY_POLICY.md — gestão de dependências.
 - DEPENDENCY_CATALOG.md — tecnologias e versões.
+- [Etapa 5 — Cifragem, envelopes e gestão de chaves](KEY_MANAGEMENT_AREA2_STAGE5.md).
+- [Etapa 6 — Room, migração, backup e restauro](DATABASE_BACKUP_AREA2_STAGE6.md).
+- [Implementação de rascunhos de formulários](FORM_DRAFTS_AREA2_IMPLEMENTATION.md).
 - templates/ADR_TEMPLATE.md — decisões arquiteturais.
 - templates/MODULE_TEMPLATE.md — documentação dos módulos.
 - templates/SESSION_HANDOFF_TEMPLATE.md — continuidade entre sessões.
