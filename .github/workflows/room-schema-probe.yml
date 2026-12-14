@@ -145,7 +145,7 @@ jobs:
                if query.startswith("INSERT OR REPLACE INTO room_master_table")),
               "",
           )
-          match = re.search(r"VALUES\\(42, '([0-9a-f]{32})'\\)", master)
+          match = re.search(r"VALUES\(42, '([0-9a-f]{32})'\)", master)
           if database.get("version") != 10:
               raise SystemExit("Fresh schema does not report database version 10.")
           if not re.fullmatch(r"[0-9a-f]{32}", identity) or identity == "pending-room-export":
