@@ -34,6 +34,8 @@ sealed interface AuthorizationDecision {
 /**
  * Implementado pelo módulo proprietário da ação.
  * O provider verifica identidade, âmbito, permissões, conflitos e validade.
+ * Não deve confiar no principalId, scopeId nem no relógio fornecidos no contexto:
+ * deve confirmar identidade/escopo por fonte confiável e usar o seu próprio relógio.
  * presentedEvidenceId exige a revalidação da mesma evidência, sem confiar no chamador.
  */
 fun interface ActionAuthorizationProvider {
