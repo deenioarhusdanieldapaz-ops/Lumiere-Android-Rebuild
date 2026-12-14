@@ -54,7 +54,11 @@ class ActionExecutor private constructor(
 
             if (previous != null) {
                 return@withOperation PreparationResult.Finished(
-                    if (previous.actionId == request.revalidation.actionId) {
+                    if (
+                        previous.actionId == request.revalidation.actionId &&
+                        previous.approvalId == request.revalidation.approvalId &&
+                        previous.correlationId == request.correlationId
+                    ) {
                         ExecutionResult(
                             ExecutionStatus.ALREADY_EXECUTED,
                             request.revalidation.actionId,
@@ -80,13 +84,21 @@ class ActionExecutor private constructor(
             val existing = existingByKey ?: existingByExecution
 
             if (existing != null) {
+                val approvalReference = database.actionApprovalDao()
+                    .get(existing.approvalId)
                 val sameRequest =
                     existing.executionId == request.executionId &&
                     existing.actionId == request.revalidation.actionId &&
                     existing.approvalId == request.revalidation.approvalId &&
                     existing.idempotencyKey == request.idempotencyKey &&
                     existing.correlationId == request.correlationId &&
-                    existing.recoveryHandlerKey == request.recoveryHandlerKey
+                    existing.recoveryHandlerKey == request.recoveryHandlerKey &&
+                    approvalReference?.actionVersion == request.revalidation.actionVersion &&
+                    approvalReference?.dataRevision == request.revalidation.dataRevision &&
+                    approvalReference?.purpose == request.revalidation.purpose &&
+                    (request.revalidation.mode != SubmissionMode.STRICT ||
+                        approvalReference?.status == ApprovalStatus.POLICY_AUTHORIZED.name ||
+                        approvalReference?.status == ApprovalStatus.POLICY_CONSUMED.name)
 
                 return@withOperation PreparationResult.Finished(
                     if (!sameRequest) {

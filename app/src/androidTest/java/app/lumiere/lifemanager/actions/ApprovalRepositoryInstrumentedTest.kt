@@ -43,6 +43,19 @@ class ApprovalRepositoryInstrumentedTest {
             AppDatabase::class.java
         ).allowMainThreadQueries().build()
 
+    private suspend fun seedProposedAction(db: AppDatabase) {
+        db.actionStateDao().insert(
+            ActionStateEntity(
+                actionId = "action-1",
+                state = ActionState.PROPOSED.name,
+                actionVersion = 1L,
+                dataRevision = 1L,
+                updatedAtEpochMillis = 10L,
+                reasonCode = "TEST"
+            )
+        )
+    }
+
     private suspend fun seedAction(db: AppDatabase) {
         db.actionStateDao().insert(
             ActionStateEntity(
@@ -258,6 +271,169 @@ class ApprovalRepositoryInstrumentedTest {
             )
         } finally {
             db.close()
+        }
+    }
+
+    @Test
+    fun strictPolicyAuthorizationIsPersistedAndConsumedSeparately(): Unit = runBlocking {
+        val db = database()
+        try {
+            seedProposedAction(db)
+            val repository = repository(db)
+            val submission = repository.submit(
+                mode = SubmissionMode.STRICT,
+                approvalId = "unused-pending-id",
+                actionId = "action-1",
+                actionVersion = 1L,
+                dataRevision = 1L,
+                purpose = "EXECUTE_TASK",
+                principalId = "test-owner",
+                scopeId = "test-scope",
+                now = 20L,
+                expiresAt = 900L
+            )
+            assertEquals(SubmissionStatus.AUTOMATICALLY_AUTHORIZED, submission.status)
+            val evidenceId = submission.authorizationEvidenceId!!
+            assertEquals(evidenceId, submission.approvalId)
+
+            val request = RevalidationRequest(
+                approvalId = evidenceId,
+                actionId = "action-1",
+                actionVersion = 1L,
+                dataRevision = 1L,
+                purpose = "EXECUTE_TASK",
+                nowEpochMillis = 30L,
+                permissionGranted = false,
+                hasConflict = true,
+                mode = SubmissionMode.STRICT,
+                authorizationEvidenceId = evidenceId,
+                principalId = "test-owner",
+                scopeId = "test-scope"
+            )
+            assertEquals(RevalidationResult.READY, repository.revalidate(request))
+            assertEquals(
+                ApprovalResult.RESERVED,
+                repository.reserveForExecution(
+                    ExecutionRequest(
+                        "execution-strict", "key-strict", "correlation-strict",
+                        request, "test.action.recovery"
+                    )
+                )
+            )
+            assertEquals(
+                ApprovalStatus.POLICY_CONSUMED.name,
+                db.actionApprovalDao().get(evidenceId)?.status
+            )
+            assertEquals(
+                ActionState.EXECUTING.name,
+                db.actionStateDao().get("action-1")?.state
+            )
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun strictWithoutAutomaticAuthorizationRequiresHumanApproval(): Unit = runBlocking {
+        val db = database()
+        try {
+            seedProposedAction(db)
+            val requiresApproval = ActionAuthorizationProvider { _, _ ->
+                AuthorizationDecision.RequiresApproval
+            }
+            val repository = ApprovalRepository(
+                db, authorizationProvider = requiresApproval
+            )
+            val outcome = repository.submit(
+                mode = SubmissionMode.STRICT,
+                approvalId = "strict-pending",
+                actionId = "action-1",
+                actionVersion = 1L,
+                dataRevision = 1L,
+                purpose = "EXECUTE_TASK",
+                principalId = "test-owner",
+                scopeId = "test-scope",
+                now = 20L,
+                expiresAt = 900L
+            )
+            assertEquals(SubmissionStatus.PENDING_APPROVAL, outcome.status)
+            assertEquals(
+                ApprovalStatus.PENDING.name,
+                db.actionApprovalDao().get("strict-pending")?.status
+            )
+            assertEquals(
+                ActionState.APPROVAL_REQUIRED.name,
+                db.actionStateDao().get("action-1")?.state
+            )
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun approvalModeAlwaysCreatesPendingEvenWhenPolicyCouldAuthorize(): Unit = runBlocking {
+        val db = database()
+        try {
+            seedProposedAction(db)
+            val repository = repository(db)
+            val outcome = repository.submit(
+                mode = SubmissionMode.APPROVAL,
+                approvalId = "mandatory-approval",
+                actionId = "action-1",
+                actionVersion = 1L,
+                dataRevision = 1L,
+                purpose = "EXECUTE_TASK",
+                principalId = "test-owner",
+                scopeId = "test-scope",
+                now = 20L,
+                expiresAt = 900L
+            )
+            assertEquals(SubmissionStatus.PENDING_APPROVAL, outcome.status)
+            assertEquals(
+                ApprovalStatus.PENDING.name,
+                db.actionApprovalDao().get("mandatory-approval")?.status
+            )
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun strictAuthorizationDenialAndConflictNeverCreateApproval(): Unit = runBlocking {
+        for (decision in listOf(
+            AuthorizationDecision.Denied,
+            AuthorizationDecision.Conflict
+        )) {
+            val db = database()
+            try {
+                seedProposedAction(db)
+                val provider = ActionAuthorizationProvider { _, _ -> decision }
+                val repository = ApprovalRepository(db, authorizationProvider = provider)
+                val outcome = repository.submit(
+                    mode = SubmissionMode.STRICT,
+                    approvalId = "must-not-be-created",
+                    actionId = "action-1",
+                    actionVersion = 1L,
+                    dataRevision = 1L,
+                    purpose = "EXECUTE_TASK",
+                    principalId = "test-owner",
+                    scopeId = "test-scope",
+                    now = 20L,
+                    expiresAt = 900L
+                )
+                assertEquals(
+                    if (decision == AuthorizationDecision.Conflict)
+                        SubmissionStatus.CONFLICT else SubmissionStatus.BLOCKED,
+                    outcome.status
+                )
+                assertEquals(null, db.actionApprovalDao().get("must-not-be-created"))
+                assertEquals(
+                    ActionState.PROPOSED.name,
+                    db.actionStateDao().get("action-1")?.state
+                )
+            } finally {
+                db.close()
+            }
         }
     }
 
