@@ -12,6 +12,7 @@ data class WrappedKeyEnvelope(
     val formatVersion: Int,
     val keyId: String,
     val wrappingKeyVersion: Int,
+    val purpose: String = LEGACY_UNBOUND_PURPOSE,
     val nonce: ByteArray,
     val encryptedKey: ByteArray
 )
@@ -26,7 +27,9 @@ data class GeneratedDataKey(
  * Cria chaves AES independentes e protege-as com a chave mestra.
  */
 object KeyEnvelope {
-    private const val FORMAT_VERSION = 1
+    private const val LEGACY_FORMAT_VERSION = 1
+    private const val FORMAT_VERSION = 2
+    const val LEGACY_UNBOUND_PURPOSE = "legacy_unbound"
     private const val KEY_SIZE_BYTES = 32
     private const val NONCE_SIZE_BYTES = 12
     private const val TAG_SIZE_BITS = 128
@@ -36,8 +39,12 @@ object KeyEnvelope {
 
     fun create(
         masterKey: SecretKey,
-        masterKeyVersion: Int = 1
+        masterKeyVersion: Int = 1,
+        purpose: String = LEGACY_UNBOUND_PURPOSE
     ): GeneratedDataKey {
+        require(purpose.isNotBlank() && purpose.length <= 64) {
+            "Finalidade da chave inválida."
+        }
         require(masterKeyVersion >= 1) {
             "Versão da chave mestra inválida."
         }
@@ -56,7 +63,7 @@ object KeyEnvelope {
                 "O Keystore devolveu um nonce com tamanho inesperado."
             }
 
-            cipher.updateAAD(keyAad(keyId, masterKeyVersion))
+            cipher.updateAAD(keyAad(keyId, masterKeyVersion, purpose))
             val encryptedKey = cipher.doFinal(rawDataKey)
 
             return GeneratedDataKey(
@@ -66,6 +73,7 @@ object KeyEnvelope {
                     formatVersion = FORMAT_VERSION,
                     keyId = keyId,
                     wrappingKeyVersion = masterKeyVersion,
+                    purpose = purpose,
                     nonce = nonce,
                     encryptedKey = encryptedKey
                 )
@@ -102,9 +110,10 @@ object KeyEnvelope {
                 "O Keystore devolveu um nonce com tamanho inesperado."
             }
 
-            cipher.updateAAD(keyAad(envelope.keyId, newMasterKeyVersion))
+            cipher.updateAAD(keyAad(envelope.keyId, newMasterKeyVersion, envelope.purpose))
 
             return envelope.copy(
+                formatVersion = FORMAT_VERSION,
                 wrappingKeyVersion = newMasterKeyVersion,
                 nonce = nonce,
                 encryptedKey = cipher.doFinal(rawDataKey)
@@ -134,8 +143,13 @@ object KeyEnvelope {
     ): ByteArray {
         Aes256KeyValidator.requireAes256(masterKey)
 
-        require(envelope.formatVersion == FORMAT_VERSION) {
+        require(envelope.formatVersion == LEGACY_FORMAT_VERSION || envelope.formatVersion == FORMAT_VERSION) {
             "Versão de envelope não suportada."
+        }
+        if (envelope.formatVersion == FORMAT_VERSION) {
+            require(envelope.purpose.isNotBlank() && envelope.purpose.length <= 64) {
+                "Finalidade do envelope inválida."
+            }
         }
         require(envelope.keyId.isNotBlank() && envelope.keyId.length <= 128) {
             "Identificador de chave inválido."
@@ -157,7 +171,11 @@ object KeyEnvelope {
             GCMParameterSpec(TAG_SIZE_BITS, envelope.nonce)
         )
         cipher.updateAAD(
-            keyAad(envelope.keyId, envelope.wrappingKeyVersion)
+            if (envelope.formatVersion == LEGACY_FORMAT_VERSION) {
+                legacyKeyAad(envelope.keyId, envelope.wrappingKeyVersion)
+            } else {
+                keyAad(envelope.keyId, envelope.wrappingKeyVersion, envelope.purpose)
+            }
         )
 
         val rawDataKey = cipher.doFinal(envelope.encryptedKey)
@@ -172,11 +190,12 @@ object KeyEnvelope {
         return rawDataKey
     }
 
-    private fun keyAad(
-        keyId: String,
-        masterKeyVersion: Int
-    ): ByteArray {
-        return "lumiere:data-key:v$FORMAT_VERSION:$masterKeyVersion:$keyId"
+    private fun legacyKeyAad(keyId: String, masterKeyVersion: Int): ByteArray =
+        "lumiere:data-key:v$LEGACY_FORMAT_VERSION:$masterKeyVersion:$keyId"
             .toByteArray(StandardCharsets.UTF_8)
-    }
+
+    private fun keyAad(keyId: String, masterKeyVersion: Int, purpose: String): ByteArray =
+        "lumiere:data-key:v$FORMAT_VERSION:$masterKeyVersion:$keyId:$purpose"
+            .toByteArray(StandardCharsets.UTF_8)
+
 }
