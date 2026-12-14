@@ -50,6 +50,9 @@ class ActionStateRepository(
         require(targetState != ActionState.EXECUTED) {
             "EXECUTED só pode ser definido após confirmação do efeito persistido."
         }
+        require(targetState != ActionState.EXECUTING) {
+            "EXECUTING só pode ser reservado pelo fluxo de autorização transacional."
+        }
         require(expectedActionVersion > 0L) { "Versão da ação inválida." }
         require(newDataRevision >= 0L) { "dataRevision inválida." }
 
