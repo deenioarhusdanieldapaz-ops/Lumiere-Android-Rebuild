@@ -32,8 +32,8 @@ class ActionExecutorInstrumentedTest {
             AppDatabase::class.java
         ).allowMainThreadQueries().build()
 
-        approvals = ApprovalRepository(db)
-        executor = ActionExecutor(db)
+        approvals = ApprovalRepository(db, authorizationProvider = trustedTestProvider())
+        executor = ActionExecutor(db, approvals)
     }
 
     @After
@@ -77,7 +77,9 @@ class ActionExecutorInstrumentedTest {
             "correlation-$actionId",
             RevalidationRequest(
                 approvalId, actionId, 1L, 1L,
-                "EXECUTE_ACTION", 30L, true, false
+                "EXECUTE_ACTION", 30L, true, false,
+                principalId = "test-owner",
+                scopeId = "test-scope"
             ),
             "test.action.recovery"
         )

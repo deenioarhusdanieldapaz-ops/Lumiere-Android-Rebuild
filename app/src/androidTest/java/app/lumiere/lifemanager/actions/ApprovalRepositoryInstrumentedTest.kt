@@ -15,6 +15,28 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ApprovalRepositoryInstrumentedTest {
 
+    private fun trustedTestProvider(): ActionAuthorizationProvider =
+    ActionAuthorizationProvider { context, presentedEvidenceId ->
+        val evidenceId = presentedEvidenceId ?: "evidence-${context.actionId}"
+        AuthorizationDecision.Authorized(
+            AuthorizationEvidence(
+                evidenceId = evidenceId,
+                policyId = "test-policy",
+                policyVersion = 1L,
+                actionId = context.actionId,
+                actionVersion = context.actionVersion,
+                dataRevision = context.dataRevision,
+                purpose = context.purpose,
+                principalId = context.principalId,
+                scopeId = context.scopeId,
+                expiresAtEpochMillis = maxOf(context.nowEpochMillis + 10_000L, 100_000L)
+            )
+        )
+    }
+
+    private fun repository(db: AppDatabase) =
+        ApprovalRepository(db, authorizationProvider = trustedTestProvider())
+
     private fun database(): AppDatabase =
         Room.inMemoryDatabaseBuilder(
             InstrumentationRegistry.getInstrumentation().targetContext,
@@ -39,7 +61,7 @@ class ApprovalRepositoryInstrumentedTest {
         expiresAt: Long = 1_000L
     ): ApprovalRepository {
         seedAction(db)
-        val repository = ApprovalRepository(db)
+        val repository = repository(db)
 
         assertEquals(
             ApprovalResult.CREATED,
@@ -68,7 +90,9 @@ class ApprovalRepositoryInstrumentedTest {
         purpose = purpose,
         nowEpochMillis = 30L,
         permissionGranted = permission,
-        hasConflict = conflict
+        hasConflict = conflict,
+        principalId = "test-owner",
+        scopeId = "test-scope"
     )
 
     private fun executionRequest() = ExecutionRequest(
@@ -223,12 +247,13 @@ class ApprovalRepositoryInstrumentedTest {
                 RevalidationResult.PURPOSE_MISMATCH,
                 repository.revalidate(request(purpose = "OTHER"))
             )
+            // Os Booleanos antigos são ignorados; só o provider confiável decide.
             assertEquals(
-                RevalidationResult.PERMISSION_DENIED,
+                RevalidationResult.READY,
                 repository.revalidate(request(permission = false))
             )
             assertEquals(
-                RevalidationResult.CONFLICT,
+                RevalidationResult.READY,
                 repository.revalidate(request(conflict = true))
             )
         } finally {
