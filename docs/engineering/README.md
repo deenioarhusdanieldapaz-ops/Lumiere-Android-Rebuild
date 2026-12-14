@@ -10,6 +10,7 @@ gestão tecnológica, documentação e continuidade.
 - DEPENDENCY_CATALOG.md — tecnologias e versões.
 - [Etapa 5 — Cifragem, envelopes e gestão de chaves](KEY_MANAGEMENT_AREA2_STAGE5.md).
 - [Etapa 6 — Room, migração, backup e restauro](DATABASE_BACKUP_AREA2_STAGE6.md).
+- [Etapa 7 — Segurança visual e privacidade (conclusão parcial)](SECURITY_VISUAL_PRIVACY_STAGE7_PARTIAL.md).
 - [Implementação de rascunhos de formulários](FORM_DRAFTS_AREA2_IMPLEMENTATION.md).
 - templates/ADR_TEMPLATE.md — decisões arquiteturais.
 - templates/MODULE_TEMPLATE.md — documentação dos módulos.
