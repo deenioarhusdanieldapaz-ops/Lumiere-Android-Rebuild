@@ -8,11 +8,13 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
+private const val DEFAULT_LEGACY_UNBOUND_PURPOSE = "legacy_unbound"
+
 data class WrappedKeyEnvelope(
     val formatVersion: Int,
     val keyId: String,
     val wrappingKeyVersion: Int,
-    val purpose: String = LEGACY_UNBOUND_PURPOSE,
+    val purpose: String = DEFAULT_LEGACY_UNBOUND_PURPOSE,
     val nonce: ByteArray,
     val encryptedKey: ByteArray
 )
@@ -29,7 +31,7 @@ data class GeneratedDataKey(
 object KeyEnvelope {
     private const val LEGACY_FORMAT_VERSION = 1
     private const val FORMAT_VERSION = 2
-    const val LEGACY_UNBOUND_PURPOSE = "legacy_unbound"
+    const val LEGACY_UNBOUND_PURPOSE = DEFAULT_LEGACY_UNBOUND_PURPOSE
     private const val KEY_SIZE_BYTES = 32
     private const val NONCE_SIZE_BYTES = 12
     private const val TAG_SIZE_BITS = 128
