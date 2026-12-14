@@ -28,6 +28,18 @@ Revisão e reforço do mecanismo de chaves existente para rascunhos cifrados. Es
 - A criação da chave mestra Android Keystore não participa na transação SQLite. Uma falha posterior pode deixar uma chave mestra sem envelope; a política de provisionamento inicial continua a falhar fechada quando existe histórico.
 - O contexto autenticado vazio continua permitido pela API genérica do `CryptoEngine` para compatibilidade. O caminho de produção de rascunhos fornece contexto não vazio.
 
-## Validação
+## Validação final da revisão
 
-Os testes unitários cobrem a alteração da finalidade no AAD v2. O teste instrumentado cobre cancelamento real da coroutine, estado `PAUSED`, retoma e recuperação da mesma DEK. A execução de CI para o novo commit ainda é necessária. Não se declara a Etapa 5 concluída até o CI executar os testes unitários e instrumentados no SHA exato desta revisão e os resultados serem inspecionados.
+- Commit validado pela CI: `fc5002b744474b6fedb9914bd7df15ef7da88974`.
+- Android CI #90: conclusão `success`; compilação, testes unitários, lint e testes instrumentados concluídos.
+- Testes instrumentados: o emulador iniciou e terminou os 84 testes; Gradle registou `BUILD SUCCESSFUL`.
+- Room Schema KSP Probe #20: conclusão `success`; geração KSP e validação do esquema versionado concluídas.
+- A falha anterior no teste de retoma foi corrigida preservando `purpose` ao reconstruir o envelope persistido. A autenticação AES-GCM não foi enfraquecida.
+
+## Critérios e limitações remanescentes
+
+A implementação e a CI desta revisão satisfazem os critérios técnicos cobertos nesta etapa: chaves mestras versionadas no Android Keystore; DEKs independentes; envelopes AES-GCM; validação de finalidade; contexto autenticado; rotação da mesma DEK; pausa por cancelamento e retoma; e bloqueio seguro quando uma chave mestra histórica não está disponível.
+
+Continuam válidas as limitações descritas acima: envelopes v1 legados não autenticam criptograficamente a finalidade até serem reembrulhados em v2; o backup SQLite não recupera chaves Android Keystore; não há garantia de recuperação entre dispositivos; não existe eliminação automática de chaves mestras antigas; e a criação da chave mestra não participa na transação SQLite.
+
+A aprovação da CI valida o código e os testes executados, mas não substitui testes de recuperação em dispositivos reais nem uma política de recuperação entre dispositivos. A Etapa 5 fica tecnicamente validada nesta revisão, sem avançar automaticamente para a Etapa 6.
