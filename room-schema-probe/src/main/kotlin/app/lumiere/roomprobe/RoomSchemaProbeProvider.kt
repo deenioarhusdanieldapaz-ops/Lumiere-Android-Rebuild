@@ -5,6 +5,7 @@ import com.google.devtools.ksp.processing.SymbolProcessor
 import com.google.devtools.ksp.processing.SymbolProcessorEnvironment
 import com.google.devtools.ksp.processing.SymbolProcessorProvider
 import com.google.devtools.ksp.symbol.KSAnnotated
+import com.google.devtools.ksp.symbol.KSDeclaration
 
 class RoomSchemaProbeProvider : SymbolProcessorProvider {
     override fun create(environment: SymbolProcessorEnvironment): SymbolProcessor {
@@ -35,9 +36,13 @@ class RoomSchemaProbeProvider : SymbolProcessorProvider {
                             }
                             ?.toSortedMap()
 
+                        val declaration = symbol as? KSDeclaration
+                        val databaseName = declaration?.qualifiedName?.asString()
+                            ?: declaration?.simpleName?.asString()
+                            ?: "<unknown>"
+
                         environment.logger.warn(
-                            "ROOM_SCHEMA_PROBE: database=" +
-                                "${symbol.qualifiedName?.asString() ?: symbol.simpleName.asString()}, " +
+                            "ROOM_SCHEMA_PROBE: database=$databaseName, " +
                                 "annotation arguments=$arguments"
                         )
                     }
