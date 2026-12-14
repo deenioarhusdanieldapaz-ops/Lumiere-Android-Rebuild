@@ -33,6 +33,20 @@ jobs:
       - name: Generate Gradle Wrapper
         run: gradle wrapper --gradle-version 9.5.0 --distribution-type bin
 
+      - name: Preserve and isolate the existing version 10 schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          schema="app/schemas/app.lumiere.lifemanager.AppDatabase/10.json"
+          if [ ! -s "$schema" ]; then
+            echo "Expected tracked version 10 schema is missing."
+            exit 1
+          fi
+          cp "$schema" "$RUNNER_TEMP/room-schema-original-10.json"
+          rm "$schema"
+          echo "ROOM_SCHEMA_PROBE: preserved original schema outside checkout."
+          echo "ROOM_SCHEMA_PROBE: temporarily removed only the version 10 input from this CI workspace."
+
       - name: Run KSP and Room schema probe
         id: probe
         continue-on-error: true
@@ -58,6 +72,13 @@ jobs:
             git branch --show-current
             git rev-parse HEAD
             echo
+            echo "=== PRESERVED ORIGINAL INPUT ==="
+            if [ -s "$RUNNER_TEMP/room-schema-original-10.json" ]; then
+              wc -c "$RUNNER_TEMP/room-schema-original-10.json"
+            else
+              echo "ORIGINAL_INPUT_NOT_PRESERVED"
+            fi
+            echo
             echo "=== ROOM SCHEMA OUTPUTS ==="
             for dir in app/build/intermediates/room app/schemas; do
               echo "--- $dir ---"
@@ -81,15 +102,17 @@ jobs:
             ${{ runner.temp }}/room-schema-probe.log
             ${{ runner.temp }}/room-schema-probe-exit-code.txt
             ${{ runner.temp }}/room-schema-probe-inventory.txt
+            ${{ runner.temp }}/room-schema-original-10.json
             app/build/intermediates/room/
             app/schemas/
           if-no-files-found: warn
           retention-days: 7
 
-      - name: Require successful diagnostic execution
+      - name: Require successful diagnostic execution and validate fresh export
         if: always()
         shell: bash
         run: |
+          set -euo pipefail
           result=$(cat "$RUNNER_TEMP/room-schema-probe-exit-code.txt" 2>/dev/null || echo 99)
           if [ "$result" -ne 0 ]; then
             echo "Room schema probe Gradle execution failed with exit code $result"
@@ -99,3 +122,46 @@ jobs:
             echo "KSP probe did not report its processor environment."
             exit 1
           fi
+
+          generated="app/build/intermediates/room/schemas/kspDebugKotlin/app.lumiere.lifemanager.AppDatabase/10.json"
+          if [ ! -s "$generated" ]; then
+            echo "Fresh schema was not generated after isolating the previous version 10 input."
+            exit 1
+          fi
+
+          python3 - "$generated" <<'PY'
+          import json
+          import re
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          root = json.loads(path.read_text())
+          database = root.get("database", {})
+          identity = database.get("identityHash", "")
+          setup = database.get("setupQueries", [])
+          master = next(
+              (query for query in setup
+               if query.startswith("INSERT OR REPLACE INTO room_master_table")),
+              "",
+          )
+          match = re.search(r"VALUES\\(42, '([0-9a-f]{32})'\\)", master)
+          if database.get("version") != 10:
+              raise SystemExit("Fresh schema does not report database version 10.")
+          if not re.fullmatch(r"[0-9a-f]{32}", identity) or identity == "pending-room-export":
+              raise SystemExit("Fresh schema identityHash is missing or provisional.")
+          if not match or match.group(1) != identity:
+              raise SystemExit("Fresh schema identityHash does not match room_master_table.")
+          entities = database.get("entities", [])
+          form = next((item for item in entities if item.get("tableName") == "form_drafts"), None)
+          if form is None:
+              raise SystemExit("Fresh schema does not contain form_drafts.")
+          indices = {item.get("name") for item in form.get("indices", [])}
+          required = {
+              "index_form_drafts_moduleId_status_updatedAtEpochMillis",
+              "index_form_drafts_expiresAtEpochMillis_status",
+          }
+          if not required.issubset(indices):
+              raise SystemExit("Fresh schema is missing required form_drafts indices.")
+          print("FRESH ROOM SCHEMA VERIFIED: version, identity hash, form_drafts and indices.")
+          PY
