@@ -34,11 +34,7 @@ class ExecutionTransactionManager(
             )
 
             if (previous != null) {
-                return@withTransaction if (
-                    previous.actionId == actionId &&
-                    previous.approvalId == request.revalidation.approvalId &&
-                    previous.correlationId == request.correlationId
-                ) {
+                return@withTransaction if (sameCompletedRequest(previous, request, actionId)) {
                     ExecutionResult(
                         ExecutionStatus.ALREADY_EXECUTED,
                         actionId,
@@ -134,11 +130,7 @@ class ExecutionTransactionManager(
             )
 
             if (previous != null) {
-                return@withTransaction if (
-                    previous.actionId == actionId &&
-                    previous.approvalId == request.revalidation.approvalId &&
-                    previous.correlationId == request.correlationId
-                ) {
+                return@withTransaction if (sameCompletedRequest(previous, request, actionId)) {
                     ExecutionResult(
                         ExecutionStatus.ALREADY_EXECUTED,
                         actionId,
@@ -274,6 +266,23 @@ class ExecutionTransactionManager(
                 payload
             )
         }
+    }
+
+    private suspend fun sameCompletedRequest(
+        previous: ExecutionRecordEntity,
+        request: ExecutionRequest,
+        actionId: String
+    ): Boolean {
+        val authorizationReference = database.actionApprovalDao().get(previous.approvalId)
+        val expectedStatus = if (request.revalidation.mode == SubmissionMode.STRICT)
+            ApprovalStatus.POLICY_CONSUMED.name else ApprovalStatus.CONSUMED.name
+        return previous.actionId == actionId &&
+            previous.approvalId == request.revalidation.approvalId &&
+            previous.correlationId == request.correlationId &&
+            authorizationReference?.actionVersion == request.revalidation.actionVersion &&
+            authorizationReference?.dataRevision == request.revalidation.dataRevision &&
+            authorizationReference?.purpose == request.revalidation.purpose &&
+            authorizationReference?.status == expectedStatus
     }
 
     /**
