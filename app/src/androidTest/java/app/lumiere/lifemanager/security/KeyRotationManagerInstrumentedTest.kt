@@ -11,6 +11,8 @@ import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -123,6 +125,7 @@ class KeyRotationManagerInstrumentedTest {
             formatVersion = stored.formatVersion,
             keyId = stored.keyId,
             wrappingKeyVersion = stored.wrappingKeyVersion,
+            purpose = stored.purpose,
             nonce = stored.nonce,
             encryptedKey = stored.encryptedKey
         )
@@ -335,6 +338,41 @@ class KeyRotationManagerInstrumentedTest {
                 manager.getDataKey(generated.keyId, "OTHER_PURPOSE")
             }
         }
+    }
+
+    @Test
+    fun actualCoroutineCancellationPausesRotationAndAllowsResume(): Unit = runBlocking {
+        val generated = manager.createDataKey("TEST_REAL_CANCELLATION")
+        val originalBytes = generated.key.encoded.copyOf()
+        val rotation = manager.startRotation(2)
+        var clockCalls = 0
+        var rotatingJob: Job? = null
+        val cancellingManager = KeyRotationManager(
+            dao = dao,
+            keyManagement = keyManagement,
+            clock = {
+                clockCalls += 1
+                if (clockCalls == 2) rotatingJob?.cancel()
+                System.currentTimeMillis()
+            }
+        )
+        val operation = async {
+            rotatingJob = currentCoroutineContext()[Job]
+            cancellingManager.resumeRotation(rotation.operationId, batchSize = 1)
+        }
+        try {
+            operation.await()
+            throw AssertionError("A operação deveria ter sido cancelada.")
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            // Cancelamento real do Job da coroutine.
+        }
+        val paused = dao.getRotation(rotation.operationId)
+        assertEquals("PAUSED", paused?.status)
+        assertEquals("CANCELLED", paused?.lastErrorCode)
+        val completed = manager.resumeRotation(rotation.operationId, batchSize = 1)
+        assertEquals("COMPLETED", completed.status)
+        val recovered = manager.getDataKey(generated.keyId, "TEST_REAL_CANCELLATION")
+        assertArrayEquals(originalBytes, recovered.key.encoded)
     }
 
     @Test
