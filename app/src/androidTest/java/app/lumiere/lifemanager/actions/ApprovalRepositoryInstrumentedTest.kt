@@ -558,12 +558,21 @@ class ApprovalRepositoryInstrumentedTest {
     fun publicStateRepositoryCannotBypassExecutionReservation(): Unit = runBlocking {
         val db = database()
         try {
-            seedProposedAction(db)
+            db.actionStateDao().insert(
+                ActionStateEntity(
+                    actionId = "action-1",
+                    state = ActionState.APPROVED.name,
+                    actionVersion = 1L,
+                    dataRevision = 1L,
+                    updatedAtEpochMillis = 10L,
+                    reasonCode = "TEST"
+                )
+            )
             val repository = ActionStateRepository(db)
             try {
                 repository.transition(
                     actionId = "action-1",
-                    expectedState = ActionState.PROPOSED,
+                    expectedState = ActionState.APPROVED,
                     targetState = ActionState.EXECUTING,
                     expectedActionVersion = 1L,
                     newDataRevision = 1L,
@@ -573,7 +582,7 @@ class ApprovalRepositoryInstrumentedTest {
                 throw AssertionError("A transição direta para EXECUTING devia ser bloqueada.")
             } catch (expected: IllegalArgumentException) {
                 assertEquals(
-                    ActionState.PROPOSED.name,
+                    ActionState.APPROVED.name,
                     db.actionStateDao().get("action-1")?.state
                 )
             }
