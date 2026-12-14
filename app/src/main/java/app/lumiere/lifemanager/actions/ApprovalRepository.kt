@@ -366,7 +366,8 @@ class ApprovalRepository(
 
                 check(transitionAction(
                     action, ActionState.EXECUTING,
-                    revalidation.nowEpochMillis, "EXECUTION_RESERVED"
+                    revalidation.nowEpochMillis, "EXECUTION_RESERVED",
+                    allowStrictExecution = revalidation.mode == SubmissionMode.STRICT
                 )) { "Não foi possível reservar a ação." }
                 val consumedStatus = if (revalidation.mode == SubmissionMode.STRICT)
                     ApprovalStatus.POLICY_CONSUMED else ApprovalStatus.CONSUMED
@@ -525,10 +526,16 @@ class ApprovalRepository(
         action: ActionStateEntity,
         target: ActionState,
         now: Long,
-        reason: String
+        reason: String,
+        allowStrictExecution: Boolean = false
     ): Boolean {
         val current = ActionState.valueOf(action.state)
-        ActionStateMachine.requireTransition(current, target)
+        if (!(allowStrictExecution &&
+                current == ActionState.PROPOSED &&
+                target == ActionState.EXECUTING)
+        ) {
+            ActionStateMachine.requireTransition(current, target)
+        }
         return actions.compareAndSet(
             action.actionId, current.name, action.actionVersion,
             target.name, action.actionVersion, action.dataRevision,

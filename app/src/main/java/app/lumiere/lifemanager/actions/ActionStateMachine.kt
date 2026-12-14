@@ -11,8 +11,7 @@ object ActionStateMachine {
             ActionState.APPROVAL_REQUIRED,
             ActionState.REJECTED,
             ActionState.EXPIRED,
-            ActionState.CANCELLED,
-            ActionState.EXECUTING
+            ActionState.CANCELLED
         ),
         ActionState.APPROVAL_REQUIRED to setOf(
             ActionState.APPROVED,
