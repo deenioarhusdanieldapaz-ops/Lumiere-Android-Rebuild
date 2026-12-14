@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 10,
-    "identityHash": "pending-room-export",
+    "identityHash": "d7b1bcf0cdfd243ee19f0d664248e045",
     "entities": [
       {
         "tableName": "security_keys",
@@ -1023,7 +1023,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4d7eeb1c97bd545c585f18f8522118e6')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd7b1bcf0cdfd243ee19f0d664248e045')"
     ]
   }
 }
