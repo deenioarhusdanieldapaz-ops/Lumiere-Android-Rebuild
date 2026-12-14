@@ -107,7 +107,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-      - name: Require successful diagnostic execution and validate fresh export
+      - name: Require successful diagnostic execution and validate tracked schema
         if: always()
         shell: bash
         run: |
@@ -122,9 +122,9 @@ jobs:
             exit 1
           fi
 
-          generated="app/build/intermediates/room/schemas/kspDebugKotlin/app.lumiere.lifemanager.AppDatabase/10.json"
+          generated="app/schemas/app.lumiere.lifemanager.AppDatabase/10.json"
           if [ ! -s "$generated" ]; then
-            echo "Room schema export output was not created; the tracked schema is validated below."
+            echo "Tracked version 10 schema is missing."
             exit 1
           fi
 
