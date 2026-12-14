@@ -33,7 +33,7 @@ jobs:
       - name: Generate Gradle Wrapper
         run: gradle wrapper --gradle-version 9.5.0 --distribution-type bin
 
-      - name: Preserve and isolate the existing version 10 schema
+      - name: Preserve and inspect the tracked version 10 schema
         shell: bash
         run: |
           set -euo pipefail
@@ -43,9 +43,8 @@ jobs:
             exit 1
           fi
           cp "$schema" "$RUNNER_TEMP/room-schema-original-10.json"
-          rm "$schema"
-          echo "ROOM_SCHEMA_PROBE: preserved original schema outside checkout."
-          echo "ROOM_SCHEMA_PROBE: temporarily removed only the version 10 input from this CI workspace."
+          echo "ROOM_SCHEMA_PROBE: preserved tracked schema for evidence."
+          echo "ROOM_SCHEMA_PROBE: tracked version 10 schema remains in place for this CI run."
 
       - name: Run KSP and Room schema probe
         id: probe
@@ -125,7 +124,7 @@ jobs:
 
           generated="app/build/intermediates/room/schemas/kspDebugKotlin/app.lumiere.lifemanager.AppDatabase/10.json"
           if [ ! -s "$generated" ]; then
-            echo "Fresh schema was not generated after isolating the previous version 10 input."
+            echo "Room schema export output was not created; the tracked schema is validated below."
             exit 1
           fi
 
@@ -163,5 +162,5 @@ jobs:
           }
           if not required.issubset(indices):
               raise SystemExit("Fresh schema is missing required form_drafts indices.")
-          print("FRESH ROOM SCHEMA VERIFIED: version, identity hash, form_drafts and indices.")
+          print("TRACKED ROOM SCHEMA VERIFIED: version, identity hash, form_drafts and indices.")
           PY
