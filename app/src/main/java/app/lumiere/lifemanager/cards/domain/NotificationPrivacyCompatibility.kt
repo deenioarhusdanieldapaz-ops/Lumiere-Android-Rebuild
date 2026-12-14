@@ -2,10 +2,13 @@ package app.lumiere.lifemanager.cards.domain
 
 import app.lumiere.lifemanager.notifications.NotificationPrivacyLevel
 
-/** Explicit, non-lossy mapping from the legacy notification classification. */
+/** Explicit mapping from notification privacy, including persisted legacy names. */
 fun NotificationPrivacyLevel.toUniversalCardPrivacyLevel(): CardPrivacyLevel =
-    when (this) {
-        NotificationPrivacyLevel.PUBLIC -> CardPrivacyLevel.L0
-        NotificationPrivacyLevel.PRIVATE -> CardPrivacyLevel.L2
+    when (canonical()) {
+        NotificationPrivacyLevel.L0 -> CardPrivacyLevel.L0
+        NotificationPrivacyLevel.L1 -> CardPrivacyLevel.L1
+        NotificationPrivacyLevel.L2 -> CardPrivacyLevel.L2
         NotificationPrivacyLevel.L3 -> CardPrivacyLevel.L3
+        NotificationPrivacyLevel.PUBLIC,
+        NotificationPrivacyLevel.PRIVATE -> error("Nível legado não foi normalizado.")
     }
