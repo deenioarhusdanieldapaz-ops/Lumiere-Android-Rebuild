@@ -38,11 +38,7 @@ class ApprovalRepository(
             actionId, actionVersion, dataRevision, purpose,
             principalId, scopeId, mode, now
         )
-        val decision = if (mode == SubmissionMode.APPROVAL) {
-            AuthorizationDecision.RequiresApproval
-        } else {
-            evaluate(context, null)
-        }
+        val decision = evaluate(context, null)
 
         database.withTransaction {
             val action = actions.get(actionId)
@@ -118,46 +114,87 @@ class ApprovalRepository(
                     )
                 }
                 is AuthorizationDecision.Authorized -> {
-                    val evidence = decision.evidence
-                    if (mode != SubmissionMode.STRICT ||
-                        !evidence.matches(context) ||
-                        action.state != ActionState.PROPOSED.name
-                    ) {
-                        return@withTransaction SubmissionOutcome(
-                            SubmissionStatus.BLOCKED, reasonCode = "INVALID_POLICY_EVIDENCE"
+                    if (mode == SubmissionMode.APPROVAL) {
+                        if (action.state == ActionState.PROPOSED.name) {
+                            check(transitionAction(
+                                action, ActionState.APPROVAL_REQUIRED, now,
+                                "APPROVAL_MODE_MANDATORY"
+                            ))
+                        } else if (action.state != ActionState.APPROVAL_REQUIRED.name) {
+                            return@withTransaction SubmissionOutcome(
+                                SubmissionStatus.BLOCKED, reasonCode = "ACTION_NOT_SUBMITTABLE"
+                            )
+                        }
+                        if (approvals.get(approvalId) != null) {
+                            return@withTransaction SubmissionOutcome(
+                                SubmissionStatus.BLOCKED, reasonCode = "APPROVAL_ID_ALREADY_USED"
+                            )
+                        }
+                        approvals.insert(
+                            ActionApprovalEntity(
+                                approvalId = approvalId,
+                                actionId = actionId,
+                                actionVersion = actionVersion,
+                                dataRevision = dataRevision,
+                                purpose = purpose,
+                                approvedAtEpochMillis = null,
+                                expiresAtEpochMillis = expiresAt,
+                                status = ApprovalStatus.PENDING.name
+                            )
                         )
-                    }
-                    if (approvals.get(evidence.evidenceId) != null) {
-                        return@withTransaction SubmissionOutcome(
-                            SubmissionStatus.BLOCKED, reasonCode = "AUTHORIZATION_EVIDENCE_ALREADY_USED"
+                        ActionAuditRecorder.record(
+                            database, actionId, "APPROVAL_REQUEST_CREATED", now,
+                            approvalId = approvalId,
+                            fromState = action.state,
+                            toState = ApprovalStatus.PENDING.name,
+                            reasonCode = "APPROVAL_MODE_MANDATORY"
                         )
-                    }
-                    approvals.insert(
-                        ActionApprovalEntity(
+                        SubmissionOutcome(
+                            SubmissionStatus.PENDING_APPROVAL,
+                            approvalId = approvalId,
+                            reasonCode = "APPROVAL_MODE_MANDATORY"
+                        )
+                    } else {
+                        val evidence = decision.evidence
+                        if (!evidence.matches(context) ||
+                            action.state != ActionState.PROPOSED.name
+                        ) {
+                            return@withTransaction SubmissionOutcome(
+                                SubmissionStatus.BLOCKED, reasonCode = "INVALID_POLICY_EVIDENCE"
+                            )
+                        }
+                        if (approvals.get(evidence.evidenceId) != null) {
+                            return@withTransaction SubmissionOutcome(
+                                SubmissionStatus.BLOCKED, reasonCode = "AUTHORIZATION_EVIDENCE_ALREADY_USED"
+                            )
+                        }
+                        approvals.insert(
+                            ActionApprovalEntity(
+                                approvalId = evidence.evidenceId,
+                                actionId = actionId,
+                                actionVersion = actionVersion,
+                                dataRevision = dataRevision,
+                                purpose = purpose,
+                                approvedAtEpochMillis = null,
+                                expiresAtEpochMillis = evidence.expiresAtEpochMillis,
+                                status = ApprovalStatus.POLICY_AUTHORIZED.name
+                            )
+                        )
+                        ActionAuditRecorder.record(
+                            database, actionId, "STRICT_POLICY_AUTHORIZED", now,
                             approvalId = evidence.evidenceId,
-                            actionId = actionId,
-                            actionVersion = actionVersion,
-                            dataRevision = dataRevision,
-                            purpose = purpose,
-                            approvedAtEpochMillis = null,
-                            expiresAtEpochMillis = evidence.expiresAtEpochMillis,
-                            status = ApprovalStatus.POLICY_AUTHORIZED.name
+                            fromState = action.state,
+                            toState = ApprovalStatus.POLICY_AUTHORIZED.name,
+                            reasonCode = "VALID_POLICY_EVIDENCE",
+                            details = "policyId=${evidence.policyId};policyVersion=${evidence.policyVersion}"
                         )
-                    )
-                    ActionAuditRecorder.record(
-                        database, actionId, "STRICT_POLICY_AUTHORIZED", now,
-                        approvalId = evidence.evidenceId,
-                        fromState = action.state,
-                        toState = ApprovalStatus.POLICY_AUTHORIZED.name,
-                        reasonCode = "VALID_POLICY_EVIDENCE",
-                        details = "policyId=${evidence.policyId};policyVersion=${evidence.policyVersion}"
-                    )
-                    SubmissionOutcome(
-                        SubmissionStatus.AUTOMATICALLY_AUTHORIZED,
-                        approvalId = evidence.evidenceId,
-                        authorizationEvidenceId = evidence.evidenceId,
-                        reasonCode = "VALID_POLICY_EVIDENCE"
-                    )
+                        SubmissionOutcome(
+                            SubmissionStatus.AUTOMATICALLY_AUTHORIZED,
+                            approvalId = evidence.evidenceId,
+                            authorizationEvidenceId = evidence.evidenceId,
+                            reasonCode = "VALID_POLICY_EVIDENCE"
+                        )
+                    }
                 }
             }
         }
