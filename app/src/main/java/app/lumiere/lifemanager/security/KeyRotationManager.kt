@@ -32,7 +32,7 @@ class KeyRotationManager(
 
             val version = activeDao.getLatestCompletedTargetVersion() ?: 1
             val masterKey = requireOrProvisionInitialMasterKey(version, activeDao)
-            val generated = KeyEnvelope.create(masterKey, version)
+            val generated = KeyEnvelope.create(masterKey, version, purpose)
             val now = clock()
             val envelope = generated.envelope
 
@@ -69,6 +69,7 @@ class KeyRotationManager(
                     formatVersion = stored.formatVersion,
                     keyId = stored.keyId,
                     wrappingKeyVersion = stored.wrappingKeyVersion,
+                    purpose = stored.purpose,
                     nonce = stored.nonce,
                     encryptedKey = stored.encryptedKey
                 )
@@ -188,6 +189,7 @@ class KeyRotationManager(
                         formatVersion = stored.formatVersion,
                         keyId = stored.keyId,
                         wrappingKeyVersion = stored.wrappingKeyVersion,
+                        purpose = stored.purpose,
                         nonce = stored.nonce,
                         encryptedKey = stored.encryptedKey
                     )
