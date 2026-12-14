@@ -34,96 +34,14 @@ android {
 }
 
 tasks.register("verifyRoomSchemaExport") {
-    dependsOn("kspDebugKotlin", "copyRoomSchemas")
+    dependsOn("kspDebugKotlin")
 
     doLast {
-        val kspTask = tasks.named("kspDebugKotlin").get()
-        val providersGetter = kspTask.javaClass.methods
-            .firstOrNull { it.name == "getCommandLineArgumentProviders" }
-        val argumentProvidersValue = providersGetter?.invoke(kspTask)
-        val argumentProviders = when (argumentProvidersValue) {
-            is Iterable<*> -> argumentProvidersValue
-            null -> null
-            else -> {
-                val getOrNullMethod = argumentProvidersValue.javaClass.methods
-                    .firstOrNull { it.name == "getOrNull" && it.parameterCount == 0 }
-                getOrNullMethod?.invoke(argumentProvidersValue) as? Iterable<*>
-            }
-        }
-        val providerList: List<*> = argumentProviders?.toList() ?: emptyList<Any?>()
-        logger.lifecycle(
-            "ROOM_SCHEMA_DIAGNOSTIC: argument provider container=" +
-                (argumentProvidersValue?.javaClass?.name ?: "unavailable")
-        )
-        val roomArguments = providerList.flatMap { provider: Any? ->
-            val argumentsMethod = provider?.javaClass?.methods
-                ?.firstOrNull { it.name == "asArguments" && it.parameterCount == 0 }
-            val arguments = argumentsMethod?.invoke(provider) as? Iterable<*>
-            arguments?.filterIsInstance<String>() ?: emptyList()
-        }.filter { argument -> argument.contains("room.internal.schema") }
-        val kspTwoTaskClass = runCatching {
-            Class.forName(
-                "com.google.devtools.ksp.gradle.KspAATask",
-                false,
-                kspTask.javaClass.classLoader
-            )
-        }.getOrNull()
-        val taskHierarchy = generateSequence(kspTask.javaClass as Class<*>?) { it.superclass }
-            .map { it.name }
-            .toList()
-        val providerTypes = providerList.mapNotNull { it?.javaClass?.name }
-        val processorAccessors = kspTask.javaClass.methods
-            .map { it.name }
-            .filter {
-                it.contains("processor", ignoreCase = true) ||
-                    it.contains("plugin", ignoreCase = true)
-            }
-            .distinct()
-            .sorted()
-        logger.lifecycle("ROOM_SCHEMA_DIAGNOSTIC: KSP task=${kspTask.javaClass.name}")
-        logger.lifecycle("ROOM_SCHEMA_DIAGNOSTIC: KSP task hierarchy=$taskHierarchy")
-        logger.lifecycle(
-            "ROOM_SCHEMA_DIAGNOSTIC: KSP2 class available=${kspTwoTaskClass != null}, " +
-                "task assignable=${kspTwoTaskClass?.isAssignableFrom(kspTask.javaClass) == true}"
-        )
-        logger.lifecycle("ROOM_SCHEMA_DIAGNOSTIC: argument provider types=$providerTypes")
-        logger.lifecycle("ROOM_SCHEMA_DIAGNOSTIC: processor/plugin accessors=$processorAccessors")
-        logger.lifecycle("ROOM_SCHEMA_DIAGNOSTIC: Room KSP arguments=$roomArguments")
-
-        val copyTask = tasks.findByName("copyRoomSchemas")
-        val copyTaskClass = copyTask?.javaClass
-        val copyInputGetter = copyTaskClass?.methods
-            ?.firstOrNull {
-                it.name == "getVariantSchemaOutputDirectories" && it.parameterCount == 0
-            }
-        val copyInputs = runCatching {
-            val collection = copyInputGetter?.invoke(copyTask)
-            val filesGetter = collection?.javaClass?.methods
-                ?.firstOrNull { it.name == "getFiles" && it.parameterCount == 0 }
-            (filesGetter?.invoke(collection) as? Set<*>)
-                ?.map { it.toString() }
-                ?: emptyList()
-        }.getOrElse { listOf("inspection-error:${it.javaClass.simpleName}:${it.message}") }
-        logger.lifecycle(
-            "ROOM_SCHEMA_DIAGNOSTIC: copy task=${copyTaskClass?.name ?: "missing"}, " +
-                "schema input directories=$copyInputs"
-        )
-
-        val generatedSchemaDir = layout.buildDirectory
-            .dir("intermediates/room/schemas/kspDebugKotlin")
-            .get().asFile
-        val generatedSchemaFiles = if (generatedSchemaDir.exists()) {
-            generatedSchemaDir.walkTopDown().filter { it.isFile }.map { it.relativeTo(generatedSchemaDir).path }.toList()
-        } else {
-            emptyList()
-        }
-        logger.lifecycle("ROOM_SCHEMA_DIAGNOSTIC: generated output exists=${generatedSchemaDir.exists()}, files=$generatedSchemaFiles")
-
         val schemaFile = layout.projectDirectory
             .file("schemas/app.lumiere.lifemanager.AppDatabase/10.json")
             .asFile
         if (!schemaFile.isFile) {
-            throw GradleException("Room schema export missing after KSP/copy: ${schemaFile.path}; see ROOM_SCHEMA_DIAGNOSTIC above")
+            throw GradleException("Tracked Room schema 10 is missing: ${schemaFile.path}")
         }
 
         val root = groovy.json.JsonSlurper().parse(schemaFile) as? Map<*, *>
@@ -133,6 +51,7 @@ tasks.register("verifyRoomSchemaExport") {
         if (database["version"] != 10) {
             throw GradleException("Room schema version must be 10")
         }
+
         val identityHash = database["identityHash"] as? String
             ?: throw GradleException("Room schema identityHash is missing")
         val setupQueries = database["setupQueries"] as? List<*>
@@ -140,14 +59,34 @@ tasks.register("verifyRoomSchemaExport") {
         val setupSql = setupQueries.filterIsInstance<String>()
             .firstOrNull { it.startsWith("INSERT OR REPLACE INTO room_master_table") }
             ?: throw GradleException("Room master identity setup query is missing")
-        val setupHash = Regex("""VALUES\(42, '([0-9a-f]{32})'\)""")
+        val setupHash = Regex("""VALUES\\(42, '([0-9a-f]{32})'\\)""")
             .find(setupSql)?.groupValues?.get(1)
 
         if (!Regex("[0-9a-f]{32}").matches(identityHash) ||
-            identityHash == "pending-room-export" ||
             setupHash != identityHash
         ) {
-            throw GradleException("Room schema identityHash is provisional or inconsistent")
+            throw GradleException("Room schema identityHash is missing or inconsistent")
+        }
+
+        val generatedSources = fileTree(layout.buildDirectory.get().asFile) {
+            include("generated/ksp/**/AppDatabase_Impl.java")
+            include("generated/ksp/**/AppDatabase_Impl.kt")
+        }.files
+        if (generatedSources.isEmpty()) {
+            throw GradleException(
+                "KSP did not generate AppDatabase_Impl; Room schema cannot be cross-checked."
+            )
+        }
+
+        val generatedHashes = generatedSources.mapNotNull { source ->
+            Regex("""IDENTITY_HASH\\s*=\\s*"([0-9a-f]{32})"""")
+                .find(source.readText())?.groupValues?.get(1)
+        }.toSet()
+        if (generatedHashes != setOf(identityHash)) {
+            throw GradleException(
+                "Generated Room identity hash does not match app/schemas/10.json. " +
+                    "Generated=$generatedHashes, tracked=$identityHash"
+            )
         }
 
         val entities = database["entities"] as? List<*>
@@ -168,7 +107,9 @@ tasks.register("verifyRoomSchemaExport") {
             throw GradleException("Room schema form_drafts indices do not match the migration")
         }
 
-        logger.lifecycle("ROOM SCHEMA 10 VERIFIED: identity hash, setup query, table and indices.")
+        logger.lifecycle(
+            "ROOM SCHEMA 10 VERIFIED: generated implementation hash, version, table and indices."
+        )
     }
 }
 
@@ -191,7 +132,6 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
-    ksp(project(":room-schema-probe"))
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)

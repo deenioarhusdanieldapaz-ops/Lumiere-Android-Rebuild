@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "LumiereLifeManager"
-include(":app", ":room-schema-probe")
+include(":app")
