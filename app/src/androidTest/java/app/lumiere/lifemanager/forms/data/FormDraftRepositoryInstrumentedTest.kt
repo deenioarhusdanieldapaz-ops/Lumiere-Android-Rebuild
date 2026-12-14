@@ -117,6 +117,66 @@ class FormDraftRepositoryInstrumentedTest {
     }
 
     @Test
+    fun encryptedDraftAndEnvelopeSurviveDatabaseBackupRestore(): Unit = runBlocking {
+        val app = application
+        val repository = app.formDraftRepository
+        val draftId = "repository-backup-restore-${UUID.randomUUID()}"
+        val backup = app.databaseBackupManager.createBackup(
+            "draft-backup-restore-${UUID.randomUUID()}"
+        )
+        val expectedPayload = payload("rascunho recuperado depois do restauro")
+
+        try {
+            repository.saveDraft(
+                draftId = draftId,
+                moduleId = "module-backup",
+                formId = "form-backup",
+                schemaVersion = 1,
+                mode = FormMode.QUICK,
+                privacyLevel = FormPrivacyLevel.L1,
+                payload = expectedPayload,
+                expiresAtEpochMillis = System.currentTimeMillis() + 10 * 60_000L
+            )
+
+            // O backup é criado depois de gravar o rascunho, para incluir
+            // tanto o ciphertext como o envelope DEK em security_keys.
+            val refreshedBackup = app.databaseBackupManager.createBackup(
+                "draft-backup-restore-content-${UUID.randomUUID()}"
+            )
+
+            try {
+                assertTrue(
+                    "O rascunho deveria existir antes de testar o restauro.",
+                    repository.discardExplicitly(draftId, "module-backup", "form-backup")
+                )
+
+                app.databaseBackupManager.restoreBackup(refreshedBackup.file)
+
+                val restored = repository.loadDraft(
+                    draftId = draftId,
+                    moduleId = "module-backup",
+                    formId = "form-backup",
+                    expectedSchemaVersion = 1
+                )
+
+                assertTrue(
+                    "O rascunho cifrado não foi recuperado com o seu envelope.",
+                    restored is FormDraftLoadResult.Available
+                )
+                assertEquals(
+                    expectedPayload.values,
+                    (restored as FormDraftLoadResult.Available).payload.values
+                )
+            } finally {
+                refreshedBackup.file.delete()
+            }
+        } finally {
+            repository.discardExplicitly(draftId, "module-backup", "form-backup")
+            backup.file.delete()
+        }
+    }
+
+    @Test
     fun authenticatedMetadataTamperingFailsClosed(): Unit = runBlocking {
         val app = application
         val repository = app.formDraftRepository

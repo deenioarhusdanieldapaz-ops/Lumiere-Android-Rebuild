@@ -273,15 +273,24 @@ class DatabaseBackupManager(
         }
 
         database.use {
-            val integrity = it.rawQuery(
+            val integrityResults = it.rawQuery(
                 "PRAGMA integrity_check",
                 null
             ).use { cursor ->
-                if (cursor.moveToFirst()) cursor.getString(0) else ""
+                buildList {
+                    while (cursor.moveToNext()) {
+                        add(cursor.getString(0))
+                    }
+                }
             }
 
-            if (!integrity.equals("ok", ignoreCase = true)) {
-                throw IOException("A verificação de integridade SQLite falhou: $integrity")
+            if (integrityResults.isEmpty() ||
+                integrityResults.any { result -> !result.equals("ok", ignoreCase = true) }
+            ) {
+                throw IOException(
+                    "A verificação de integridade SQLite falhou: " +
+                        integrityResults.joinToString("; ").ifEmpty { "sem resultado" }
+                )
             }
 
             val version = it.rawQuery(
