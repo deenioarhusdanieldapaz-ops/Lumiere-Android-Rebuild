@@ -63,9 +63,17 @@ A base existente inclui:
 - Auditar decisões, reservas, bloqueios, transições, conclusão e recuperação sem registar segredos ou payloads sensíveis.
 - Não repetir efeitos não idempotentes sem inspeção/reconciliação.
 
-### Bloco 6 — Migração, testes e CI
-- Criar migração Room incremental, preservando execuções e aprovações existentes.
-- Atualizar schema exportado e verificação de schema.
+### Persistência e compatibilidade Room
+
+A implementação conserva o esquema Room v10: não acrescenta nem remove colunas. A origem da autorização é representada por estados persistidos distintos no registo de autorização já existente:
+- `POLICY_AUTHORIZED` e `POLICY_CONSUMED` identificam autorização STRICT baseada em evidência;
+- `APPROVED` e `CONSUMED` continuam a identificar aprovação humana.
+
+Assim, os registos e referências v10 são preservados sem uma migração estrutural artificial. A recuperação consulta essa referência e encaminha para intervenção manual se a origem estiver ausente ou desconhecida. A verificação CI continua a exigir o schema Room v10 sem alterações.
+
+## Bloco 6 — Migração, testes e CI
+- Confirmar compatibilidade do esquema Room v10 e preservação de todos os registos existentes.
+- Testar os estados de autorização persistidos e a recuperação da origem de autorização.
 - Testar STRICT auto autorizado, STRICT encaminhado para aprovação, APPROVAL obrigatório, negação, conflito, expiração, mudança de dados, concorrência, idempotência, falhas e recuperação.
 - Executar build, testes unitários, lint e testes instrumentados pela CI.
 - Não usar Gradle local como autoridade de aceitação.

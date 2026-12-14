@@ -56,6 +56,19 @@ class RecoveryCoordinatorInstrumentedTest {
             )
         )
 
+        db.actionApprovalDao().insert(
+            ActionApprovalEntity(
+                approvalId = "approval-recovery",
+                actionId = "action-recovery",
+                actionVersion = 1L,
+                dataRevision = 1L,
+                purpose = "RECOVERY",
+                approvedAtEpochMillis = 10L,
+                expiresAtEpochMillis = Long.MAX_VALUE,
+                status = ApprovalStatus.CONSUMED.name
+            )
+        )
+
         val attempt = ExecutionAttemptEntity(
             executionId = "execution-recovery",
             actionId = "action-recovery",

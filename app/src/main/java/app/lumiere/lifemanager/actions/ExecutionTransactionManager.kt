@@ -193,6 +193,16 @@ class ExecutionTransactionManager(
                 "Os dados da ação mudaram."
             }
 
+            val authorizationReference = database.actionApprovalDao()
+                .get(request.revalidation.approvalId)
+                ?: error("Referência de autorização/aprovação inexistente.")
+            val expectedAuthorizationStatus = if (
+                request.revalidation.mode == SubmissionMode.STRICT
+            ) ApprovalStatus.POLICY_CONSUMED.name else ApprovalStatus.CONSUMED.name
+            check(authorizationReference.status == expectedAuthorizationStatus) {
+                "A origem da autorização não corresponde ao modo de submissão."
+            }
+
             val now = request.revalidation.nowEpochMillis
 
             repository.record(
@@ -220,7 +230,8 @@ class ExecutionTransactionManager(
                 newActionVersion = action.actionVersion,
                 newDataRevision = action.dataRevision,
                 updatedAt = now,
-                reasonCode = "EXECUTION_PERSISTED"
+                reasonCode = "EXECUTION_PERSISTED",
+                details = "authorizationOrigin=${request.revalidation.mode};authorizationReference=${request.revalidation.approvalId}"
             )
 
             check(changed == 1) {

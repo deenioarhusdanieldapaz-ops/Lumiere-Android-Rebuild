@@ -303,6 +303,41 @@ class RecoveryCoordinator(
         check(current.recoveryLeaseOwner == attempt.recoveryLeaseOwner)
         check(current.recoveryLeaseOwner != null)
 
+        val authorizationReference = database.actionApprovalDao()
+            .get(attempt.approvalId)
+        val authorizationOrigin = when (authorizationReference?.status) {
+            ApprovalStatus.POLICY_CONSUMED.name -> "STRICT_POLICY"
+            ApprovalStatus.CONSUMED.name -> "HUMAN_APPROVAL"
+            else -> {
+                val changed = attempts.updateClaimed(
+                    executionId = attempt.executionId,
+                    owner = requireNotNull(attempt.recoveryLeaseOwner),
+                    now = now,
+                    newStatus = RecoveryStatus.MANUAL_INTERVENTION.name,
+                    attemptCount = current.attemptCount,
+                    updatedAt = now,
+                    nextAttemptAt = null,
+                    lastAttemptAt = current.lastAttemptAtEpochMillis,
+                    lastErrorCode = "AUTHORIZATION_ORIGIN_UNKNOWN",
+                    checkpoint = "AUTHORIZATION_ORIGIN_UNKNOWN"
+                )
+                check(changed == 1)
+                ActionAuditRecorder.record(
+                    database, attempt.actionId, "RECOVERY_MANUAL_INTERVENTION", now,
+                    executionId = attempt.executionId,
+                    approvalId = attempt.approvalId,
+                    correlationId = attempt.correlationId,
+                    reasonCode = "AUTHORIZATION_ORIGIN_UNKNOWN"
+                )
+                return@withTransaction RecoveryResult(
+                    attempt.executionId,
+                    RecoveryStatus.MANUAL_INTERVENTION,
+                    RecoveryDecision.MANUAL_INTERVENTION,
+                    "AUTHORIZATION_ORIGIN_UNKNOWN"
+                )
+            }
+        }
+
         val records = database.executionRecordDao()
         val existing = records.getByIdempotencyKey(attempt.idempotencyKey)
 
@@ -387,7 +422,8 @@ class RecoveryCoordinator(
             correlationId = attempt.correlationId,
             fromState = ActionState.EXECUTING.name,
             toState = ActionState.EXECUTED.name,
-            reasonCode = "RECOVERY_EFFECT_CONFIRMED"
+            reasonCode = "RECOVERY_EFFECT_CONFIRMED",
+            details = "authorizationOrigin=$authorizationOrigin"
         )
 
         RecoveryResult(
