@@ -120,7 +120,7 @@ tasks.register("verifyRoomSchemaExport") {
         logger.lifecycle("ROOM_SCHEMA_DIAGNOSTIC: generated output exists=${generatedSchemaDir.exists()}, files=$generatedSchemaFiles")
 
         val schemaFile = layout.projectDirectory
-            .file("schemas/debug/app.lumiere.lifemanager.AppDatabase/10.json")
+            .file("schemas/app.lumiere.lifemanager.AppDatabase/10.json")
             .asFile
         if (!schemaFile.isFile) {
             throw GradleException("Room schema export missing after KSP/copy: ${schemaFile.path}; see ROOM_SCHEMA_DIAGNOSTIC above")
