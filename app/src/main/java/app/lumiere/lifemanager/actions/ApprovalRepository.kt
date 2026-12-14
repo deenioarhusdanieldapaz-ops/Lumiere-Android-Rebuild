@@ -331,9 +331,11 @@ class ApprovalRepository(
                     action, ActionState.EXECUTING,
                     revalidation.nowEpochMillis, "EXECUTION_RESERVED"
                 )) { "Não foi possível reservar a ação." }
+                val consumedStatus = if (revalidation.mode == SubmissionMode.STRICT)
+                    ApprovalStatus.POLICY_CONSUMED else ApprovalStatus.CONSUMED
                 check(transitionApproval(
                     revalidation.approvalId, expectedApproval,
-                    ApprovalStatus.CONSUMED, item.approvedAtEpochMillis
+                    consumedStatus, item.approvedAtEpochMillis
                 )) { "A autorização/aprovação já foi consumida." }
 
                 attempts.insert(
@@ -380,8 +382,9 @@ class ApprovalRepository(
             ?: return RevalidationResult.NOT_FOUND
         val expectedStatus = if (request.mode == SubmissionMode.STRICT)
             ApprovalStatus.POLICY_AUTHORIZED else ApprovalStatus.APPROVED
-        if (item.status == ApprovalStatus.CONSUMED.name)
-            return RevalidationResult.CONSUMED
+        if (item.status == ApprovalStatus.CONSUMED.name ||
+            item.status == ApprovalStatus.POLICY_CONSUMED.name
+        ) return RevalidationResult.CONSUMED
         if (item.status != expectedStatus.name)
             return RevalidationResult.NOT_APPROVED
         if (request.mode == SubmissionMode.STRICT &&

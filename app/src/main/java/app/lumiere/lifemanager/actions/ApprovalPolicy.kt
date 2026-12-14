@@ -18,7 +18,7 @@ object ApprovalPolicy {
             ApprovalStatus.POLICY_AUTHORIZED -> to in setOf(
                 ApprovalStatus.INVALIDATED,
                 ApprovalStatus.EXPIRED,
-                ApprovalStatus.CONSUMED
+                ApprovalStatus.POLICY_CONSUMED
             )
             else -> false
         }
