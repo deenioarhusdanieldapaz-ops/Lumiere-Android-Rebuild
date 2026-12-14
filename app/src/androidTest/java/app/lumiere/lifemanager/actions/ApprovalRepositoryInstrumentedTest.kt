@@ -399,6 +399,38 @@ class ApprovalRepositoryInstrumentedTest {
     }
 
     @Test
+    fun approvalModeIsBlockedWhenTechnicalPolicyDenies(): Unit = runBlocking {
+        val db = database()
+        try {
+            seedProposedAction(db)
+            val denyingProvider = ActionAuthorizationProvider { _, _ ->
+                AuthorizationDecision.Denied
+            }
+            val repository = ApprovalRepository(db, authorizationProvider = denyingProvider)
+            val outcome = repository.submit(
+                mode = SubmissionMode.APPROVAL,
+                approvalId = "approval-denied",
+                actionId = "action-1",
+                actionVersion = 1L,
+                dataRevision = 1L,
+                purpose = "EXECUTE_TASK",
+                principalId = "test-owner",
+                scopeId = "test-scope",
+                now = 20L,
+                expiresAt = 900L
+            )
+            assertEquals(SubmissionStatus.BLOCKED, outcome.status)
+            assertEquals(null, db.actionApprovalDao().get("approval-denied"))
+            assertEquals(
+                ActionState.PROPOSED.name,
+                db.actionStateDao().get("action-1")?.state
+            )
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun strictAuthorizationDenialAndConflictNeverCreateApproval(): Unit = runBlocking {
         for (decision in listOf(
             AuthorizationDecision.Denied,

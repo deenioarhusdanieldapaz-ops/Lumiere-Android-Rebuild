@@ -104,6 +104,90 @@ class ActionExecutorInstrumentedTest {
         )
     }
 
+    private suspend fun strictRequest(): ExecutionRequest {
+        db.actionStateDao().insert(
+            ActionStateEntity(
+                actionId = "action-strict",
+                state = ActionState.PROPOSED.name,
+                actionVersion = 1L,
+                dataRevision = 1L,
+                updatedAtEpochMillis = 10L,
+                reasonCode = null
+            )
+        )
+        val submission = approvals.submit(
+            mode = SubmissionMode.STRICT,
+            approvalId = "unused-pending",
+            actionId = "action-strict",
+            actionVersion = 1L,
+            dataRevision = 1L,
+            purpose = "EXECUTE_ACTION",
+            principalId = "test-owner",
+            scopeId = "test-scope",
+            now = 20L,
+            expiresAt = 1_000L
+        )
+        check(submission.status == SubmissionStatus.AUTOMATICALLY_AUTHORIZED)
+        val evidenceId = requireNotNull(submission.authorizationEvidenceId)
+        return ExecutionRequest(
+            "execution-strict",
+            "idempotency-strict",
+            "correlation-strict",
+            RevalidationRequest(
+                approvalId = evidenceId,
+                actionId = "action-strict",
+                actionVersion = 1L,
+                dataRevision = 1L,
+                purpose = "EXECUTE_ACTION",
+                nowEpochMillis = 30L,
+                permissionGranted = false,
+                hasConflict = true,
+                mode = SubmissionMode.STRICT,
+                authorizationEvidenceId = evidenceId,
+                principalId = "test-owner",
+                scopeId = "test-scope"
+            ),
+            "test.action.recovery"
+        )
+    }
+
+    @Test
+    fun strictPolicyAuthorizedExecutionPersistsWithPolicyOrigin(): Unit = runBlocking {
+        val request = strictRequest()
+        val result = executor.execute(request) { _ -> "strict-effect-persisted" }
+
+        assertEquals(ExecutionStatus.EXECUTED, result.status)
+        assertEquals(
+            ActionState.EXECUTED.name,
+            db.actionStateDao().get("action-strict")?.state
+        )
+        assertEquals(
+            ApprovalStatus.POLICY_CONSUMED.name,
+            db.actionApprovalDao().get(request.revalidation.approvalId)?.status
+        )
+        val record = db.executionRecordDao().getByIdempotencyKey("idempotency-strict")
+        assertEquals(request.revalidation.approvalId, record?.approvalId)
+        assertEquals("strict-effect-persisted", record?.resultPayload)
+    }
+
+    @Test
+    fun defaultExecutorProviderFailsClosedBeforeEffect(): Unit = runBlocking {
+        val request = approvedRequest()
+        val denyByDefaultExecutor = ActionExecutor(db)
+        val calls = AtomicInteger(0)
+        val result = denyByDefaultExecutor.execute(request) { _ ->
+            calls.incrementAndGet()
+            "must-not-run"
+        }
+        assertEquals(ExecutionStatus.REJECTED, result.status)
+        assertEquals(0, calls.get())
+        assertNull(db.executionAttemptDao().getByExecutionId(request.executionId))
+        assertEquals(
+            ActionState.APPROVED.name,
+            db.actionStateDao().get("action-1")?.state
+        )
+    }
+
     @Test
     fun completedExecutionIsNotRepeated(): Unit = runBlocking {
         val request = approvedRequest()
