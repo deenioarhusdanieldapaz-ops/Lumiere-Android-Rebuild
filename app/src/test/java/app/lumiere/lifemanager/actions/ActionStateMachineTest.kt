@@ -51,6 +51,7 @@ class ActionStateMachineTest {
             ActionState.PROPOSED to ActionState.REJECTED,
             ActionState.PROPOSED to ActionState.EXPIRED,
             ActionState.PROPOSED to ActionState.CANCELLED,
+            ActionState.PROPOSED to ActionState.EXECUTING,
             ActionState.APPROVAL_REQUIRED to ActionState.APPROVED,
             ActionState.APPROVAL_REQUIRED to ActionState.REJECTED,
             ActionState.APPROVAL_REQUIRED to ActionState.EXPIRED,

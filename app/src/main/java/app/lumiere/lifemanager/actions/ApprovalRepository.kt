@@ -139,7 +139,7 @@ class ApprovalRepository(
                             actionVersion = actionVersion,
                             dataRevision = dataRevision,
                             purpose = purpose,
-                            approvedAtEpochMillis = now,
+                            approvedAtEpochMillis = null,
                             expiresAtEpochMillis = evidence.expiresAtEpochMillis,
                             status = ApprovalStatus.POLICY_AUTHORIZED.name
                         )
@@ -255,19 +255,26 @@ class ApprovalRepository(
         database.withTransaction {
             val item = approvals.get(id)
                 ?: return@withTransaction ApprovalResult.NOT_FOUND
-            if (item.status != ApprovalStatus.APPROVED.name)
-                return@withTransaction ApprovalResult.NOT_READY
+            val currentStatus = runCatching {
+                ApprovalStatus.valueOf(item.status)
+            }.getOrNull() ?: return@withTransaction ApprovalResult.NOT_READY
+            val targetStatus = when (currentStatus) {
+                ApprovalStatus.APPROVED -> ApprovalStatus.REVOKED
+                ApprovalStatus.POLICY_AUTHORIZED -> ApprovalStatus.INVALIDATED
+                else -> return@withTransaction ApprovalResult.NOT_READY
+            }
             if (transitionApproval(
-                id, ApprovalStatus.APPROVED, ApprovalStatus.REVOKED,
-                item.approvedAtEpochMillis
+                id, currentStatus, targetStatus, item.approvedAtEpochMillis
             )) {
                 ActionAuditRecorder.record(
-                    database, item.actionId, "APPROVAL_REVOKED",
+                    database, item.actionId,
+                    if (currentStatus == ApprovalStatus.POLICY_AUTHORIZED)
+                        "STRICT_POLICY_AUTHORIZATION_REVOKED" else "APPROVAL_REVOKED",
                     System.currentTimeMillis(),
                     approvalId = id,
-                    fromState = ApprovalStatus.APPROVED.name,
-                    toState = ApprovalStatus.REVOKED.name,
-                    reasonCode = "APPROVAL_REVOKED"
+                    fromState = currentStatus.name,
+                    toState = targetStatus.name,
+                    reasonCode = targetStatus.name
                 )
                 ApprovalResult.REVOKED
             } else ApprovalResult.NOT_READY
