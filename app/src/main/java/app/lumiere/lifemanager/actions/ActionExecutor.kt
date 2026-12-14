@@ -54,7 +54,7 @@ class ActionExecutor private constructor(
 
             if (previous != null) {
                 return@withOperation PreparationResult.Finished(
-                    if (sameCompletedRequest(previous, request)) {
+                    if (sameCompletedRequest(database, previous, request)) {
                         ExecutionResult(
                             ExecutionStatus.ALREADY_EXECUTED,
                             request.revalidation.actionId,
@@ -163,12 +163,11 @@ class ActionExecutor private constructor(
     }
 
     private suspend fun sameCompletedRequest(
+        database: AppDatabase,
         previous: ExecutionRecordEntity,
         request: ExecutionRequest
     ): Boolean {
-        val authorizationReference = coordinator.withOperation { session ->
-            session.database.actionApprovalDao().get(previous.approvalId)
-        }
+        val authorizationReference = database.actionApprovalDao().get(previous.approvalId)
         val expectedStatus = if (request.revalidation.mode == SubmissionMode.STRICT)
             ApprovalStatus.POLICY_CONSUMED.name else ApprovalStatus.CONSUMED.name
         return previous.actionId == request.revalidation.actionId &&
