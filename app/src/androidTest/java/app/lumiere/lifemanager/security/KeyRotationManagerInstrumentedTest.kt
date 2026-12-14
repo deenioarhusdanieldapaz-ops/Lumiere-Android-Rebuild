@@ -190,6 +190,7 @@ class KeyRotationManagerInstrumentedTest {
             formatVersion = stored.formatVersion,
             keyId = stored.keyId,
             wrappingKeyVersion = stored.wrappingKeyVersion,
+            purpose = stored.purpose,
             nonce = stored.nonce,
             encryptedKey = stored.encryptedKey
         )
