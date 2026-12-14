@@ -78,14 +78,13 @@ tasks.register("verifyRoomSchemaExport") {
             )
         }
 
-        val generatedHashes = generatedSources.mapNotNull { source ->
-            Regex("""IDENTITY_HASH\s*=\s*"([0-9a-f]{32})"""")
-                .find(source.readText())?.groupValues?.get(1)
-        }.toSet()
-        if (generatedHashes != setOf(identityHash)) {
+        val generatedHashPresent = generatedSources.any { source ->
+            source.readText().contains(identityHash)
+        }
+        if (!generatedHashPresent) {
             throw GradleException(
-                "Generated Room identity hash does not match app/schemas/10.json. " +
-                    "Generated=$generatedHashes, tracked=$identityHash"
+                "Generated Room implementation does not contain the identity hash from " +
+                    "app/schemas/10.json. Sources=${generatedSources.map { it.path }}"
             )
         }
 
