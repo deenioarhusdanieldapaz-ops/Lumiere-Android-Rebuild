@@ -803,4 +803,25 @@ class FormValidationEngineTest {
         assertEquals("ATTACHMENT_MIME_NOT_ALLOWED", result.fields.single().issues.single().code)
     }
 
+
+    @Test
+    fun sessionRetainsIncompleteNumericDraftAcrossValidationFailure() {
+        val form = definition(listOf(field("amount", FormFieldType.DECIMAL)))
+        val created = FormSessionStateMachine.create(form) as FormSessionCreation.Created
+        val initialized = FormSessionStateMachine.transition(
+            created.session,
+            FormSessionEvent.InitializationCompleted
+        ) as app.lumiere.lifemanager.forms.domain.FormSessionTransition.Accepted
+        val edited = FormSessionStateMachine.transition(
+            initialized.session,
+            FormSessionEvent.FieldValueChanged("amount", FormValue.Text("-"))
+        ) as app.lumiere.lifemanager.forms.domain.FormSessionTransition.Accepted
+
+        val result = FormValidationEngine.validateSession(form, edited.session)
+            as FormValidationSessionResult.Completed
+
+        assertEquals("-", (result.session.values.getValue("amount") as FormValue.Text).value)
+        assertEquals("INVALID_FORMAT", result.issues.single().code)
+    }
+
 }
