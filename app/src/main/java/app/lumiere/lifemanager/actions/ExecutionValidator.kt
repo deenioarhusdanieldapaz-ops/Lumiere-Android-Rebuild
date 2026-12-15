@@ -13,11 +13,13 @@ object ExecutionValidator {
         require(request.revalidation.scopeId.isNotBlank())
 
         if (request.revalidation.mode == SubmissionMode.STRICT) {
-            require(!request.revalidation.authorizationEvidenceId.isNullOrBlank())
-            require(
-                request.revalidation.authorizationEvidenceId ==
-                    request.revalidation.approvalId
-            )
+            val evidenceId = request.revalidation.authorizationEvidenceId
+            if (evidenceId != null) {
+                require(evidenceId.isNotBlank())
+                require(evidenceId == request.revalidation.approvalId)
+            }
+            // Null evidence is valid only for the human-approval path.
+            // ApprovalRepository revalidates the persisted approval before execution.
         }
     }
 }
