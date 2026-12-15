@@ -170,6 +170,15 @@ class FormSessionStateMachineTest {
     }
 
     @Test
+    fun readyToSubmitCanReturnToEditingFromReview() {
+        val ready = readyToSubmit(initialized())
+        val resumed = accepted(ready, FormSessionEvent.ResumeEditing)
+        assertEquals(FormSessionStatus.EDITING, resumed.status)
+        assertEquals(FormValue.Text("Inicial"), resumed.values["name"])
+        assertTrue(resumed.validatedSectionIndexes.isEmpty())
+    }
+
+    @Test
     fun submissionFailureRetainsValuesAndCanResumeEditing() {
         val ready = readyToSubmit(initialized())
         val submitting = accepted(ready, FormSessionEvent.SubmissionStarted)

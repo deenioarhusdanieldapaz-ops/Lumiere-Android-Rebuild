@@ -20,6 +20,8 @@ import app.lumiere.lifemanager.forms.domain.FormFieldDefinition
 import app.lumiere.lifemanager.forms.domain.FormFieldType
 import app.lumiere.lifemanager.forms.domain.FormPrivacyLevel
 import app.lumiere.lifemanager.forms.domain.FormSessionSnapshot
+import app.lumiere.lifemanager.forms.domain.FormSessionStatus
+import app.lumiere.lifemanager.forms.domain.FormSubmissionMode
 import app.lumiere.lifemanager.forms.domain.FormValue
 import app.lumiere.lifemanager.forms.domain.FormVisibilityOperator
 import app.lumiere.lifemanager.forms.ui.components.LumiereAlertMessage
@@ -51,6 +53,10 @@ fun LumiereUniversalFormRenderer(
     onAddAttachment: (fieldId: String) -> Unit = {},
     onPreviousSection: () -> Unit,
     onContinueSection: () -> Unit,
+    /** Returns from the review summary to editable fields. */
+    onReturnToEdit: () -> Unit,
+    /** Delegates authorization, idempotency and persistence to the owning module. */
+    onConfirmSubmission: () -> Unit,
     draftState: FormDraftPresentationState = FormDraftPresentationState.Hidden,
     onSaveDraft: (() -> Unit)? = null,
     onResumeDraft: ((String) -> Unit)? = null,
@@ -113,7 +119,34 @@ fun LumiereUniversalFormRenderer(
             onDiscardDraft = onDiscardDraft
         )
 
-        when (session.mode) {
+        when (session.status) {
+            FormSessionStatus.READY_TO_SUBMIT -> {
+                val review = remember(safeDefinition, session.values, visibleFieldIds) {
+                    FormReviewBuilder.build(
+                        definition = safeDefinition,
+                        values = session.values,
+                        visibleFieldIds = visibleFieldIds
+                    )
+                }
+                LumiereFormReviewPanel(
+                    review = review,
+                    submissionMode = safeDefinition.submissionPolicy.mode,
+                    onReturnToEdit = onReturnToEdit,
+                    onConfirmSubmission = onConfirmSubmission
+                )
+            }
+
+            FormSessionStatus.SUBMITTING -> LumiereAlertMessage(
+                title = "Submissão em curso",
+                message = "A operação está a ser processada. Aguarde a confirmação do módulo."
+            )
+
+            FormSessionStatus.SUBMITTED -> LumiereAlertMessage(
+                title = "Submissão confirmada",
+                message = "O módulo confirmou a gravação desta operação."
+            )
+
+            else -> when (session.mode) {
             app.lumiere.lifemanager.forms.domain.FormMode.QUICK -> {
                 // QUICK is deliberately compact and only accepts definitions already
                 // constrained to one simple section by FormModeSelector.
@@ -303,6 +336,7 @@ fun LumiereUniversalFormRenderer(
                         }
                     }
                 }
+            }
             }
         }
     }

@@ -479,6 +479,7 @@ object FormSessionStateMachine {
     )
 
     private val RESUMABLE_STATUSES = setOf(
+        FormSessionStatus.READY_TO_SUBMIT,
         FormSessionStatus.VALIDATION_FAILED,
         FormSessionStatus.SUBMISSION_FAILED
     )
