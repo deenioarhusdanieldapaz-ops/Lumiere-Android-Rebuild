@@ -721,4 +721,86 @@ class FormValidationEngineTest {
         )
         assertTrue(result is FormIndividualValidationResult.Rejected)
     }
+
+    @Test
+    fun individualValidationPreservesIncompleteNumericInputAndReturnsSpecificFormatIssue() {
+        val form = definition(listOf(field("amount", FormFieldType.DECIMAL)))
+        val original = mapOf("amount" to FormValue.Text("-"))
+        val result = FormValidationEngine.validateIndividual(form, original)
+            as FormIndividualValidationResult.Completed
+
+        assertEquals(FormFieldValidationState.INVALID, result.fields.single().state)
+        assertEquals("INVALID_FORMAT", result.fields.single().issues.single().code)
+        assertEquals("-", (original.getValue("amount") as FormValue.Text).value)
+    }
+
+    @Test
+    fun individualValidationRequiresOwnerAttestedAttachmentMetadata() {
+        val form = definition(listOf(field("file", FormFieldType.ATTACHMENT)))
+        val values = mapOf(
+            "file" to FormValue.Reference("storage", "file-1", "attachment")
+        )
+        val missing = FormValidationEngine.validateIndividual(form, values)
+            as FormIndividualValidationResult.Completed
+        assertEquals(FormFieldValidationState.UNAVAILABLE, missing.fields.single().state)
+        assertEquals(
+            "ATTACHMENT_VALIDATION_UNAVAILABLE",
+            missing.fields.single().issues.single().code
+        )
+
+        val policy = app.lumiere.lifemanager.forms.domain.FormAttachmentPolicy(
+            allowedMimeTypes = setOf("application/pdf"),
+            maxBytes = 10_000
+        )
+        val evidence = app.lumiere.lifemanager.forms.domain.FormAttachmentEvidence(
+            providerId = "storage",
+            referenceId = "file-1",
+            mimeType = "application/pdf",
+            sizeBytes = 512,
+            sha256 = "a".repeat(64),
+            ownerVerified = true,
+            integrityVerified = true
+        )
+        val verified = FormValidationEngine.validateIndividual(
+            form,
+            values,
+            attachmentPolicies = mapOf("file" to policy),
+            attachmentEvidence = mapOf("file" to evidence)
+        ) as FormIndividualValidationResult.Completed
+        assertEquals(FormFieldValidationState.VALID, verified.fields.single().state)
+        assertTrue(verified.fields.single().issues.isEmpty())
+    }
+
+    @Test
+    fun individualValidationRejectsAttachmentMetadataOutsideOwnerPolicy() {
+        val form = definition(listOf(field("file", FormFieldType.ATTACHMENT)))
+        val values = mapOf(
+            "file" to FormValue.Reference("storage", "file-1", "attachment")
+        )
+        val result = FormValidationEngine.validateIndividual(
+            form,
+            values,
+            attachmentPolicies = mapOf(
+                "file" to app.lumiere.lifemanager.forms.domain.FormAttachmentPolicy(
+                    allowedMimeTypes = setOf("application/pdf"),
+                    maxBytes = 1000
+                )
+            ),
+            attachmentEvidence = mapOf(
+                "file" to app.lumiere.lifemanager.forms.domain.FormAttachmentEvidence(
+                    providerId = "storage",
+                    referenceId = "file-1",
+                    mimeType = "image/png",
+                    sizeBytes = 512,
+                    sha256 = "b".repeat(64),
+                    ownerVerified = true,
+                    integrityVerified = true
+                )
+            )
+        ) as FormIndividualValidationResult.Completed
+
+        assertEquals(FormFieldValidationState.INVALID, result.fields.single().state)
+        assertEquals("ATTACHMENT_MIME_NOT_ALLOWED", result.fields.single().issues.single().code)
+    }
+
 }
