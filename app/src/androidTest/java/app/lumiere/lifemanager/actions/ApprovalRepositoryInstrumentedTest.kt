@@ -222,7 +222,9 @@ class ApprovalRepositoryInstrumentedTest {
                 mode = SubmissionMode.STRICT,
                 authorizationEvidenceId = evidenceId,
                 principalId = "test-owner",
-                scopeId = "test-scope"
+                scopeId = "test-scope",
+                permissionGranted = false,
+                hasConflict = false
             )
             val execution = ExecutionRequest(
                 "execution-strict-race",
