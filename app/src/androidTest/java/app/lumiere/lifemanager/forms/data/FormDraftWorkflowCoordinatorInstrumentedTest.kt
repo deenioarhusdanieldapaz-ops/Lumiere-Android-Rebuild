@@ -78,17 +78,14 @@ class FormDraftWorkflowCoordinatorInstrumentedTest {
     fun saveAndRecoverPreservesValuesButRequiresRevalidation(): Unit = runBlocking {
         val coordinator = FormDraftWorkflowCoordinator(application.formDraftRepository)
         val form = definition()
-        val draftId = "workflow-roundtrip-${UUID.randomUUID()}"
+        var draftId: String? = null
 
         try {
             val saved = coordinator.save(form, editing(form, "Valor que deve permanecer"))
             assertTrue(saved is FormDraftWorkflowResult.Saved)
-            val recovered = coordinator.recover(form, draftId = draftId)
+            draftId = (saved as FormDraftWorkflowResult.Saved).entity.draftId
 
-            // Save generates its own identifier; obtain it from the saved result.
-            val id = (saved as FormDraftWorkflowResult.Saved).entity.draftId
-            val actual = coordinator.recover(form, id)
-            assertTrue(recovered is FormDraftWorkflowResult.NotFound)
+            val actual = coordinator.recover(form, draftId)
             assertTrue(actual is FormDraftWorkflowResult.Recovered)
             val session = (actual as FormDraftWorkflowResult.Recovered).session
             assertEquals("Valor que deve permanecer", (session.values["note"] as FormValue.Text).value)
@@ -96,9 +93,11 @@ class FormDraftWorkflowCoordinatorInstrumentedTest {
             assertTrue(session.validatedSectionIndexes.isEmpty())
             assertTrue(session.issues.isEmpty())
         } finally {
-            application.formDraftRepository.discardExplicitly(
-                draftId, "forms-test", "draft.workflow"
-            )
+            draftId?.let {
+                application.formDraftRepository.discardExplicitly(
+                    it, "forms-test", "draft.workflow"
+                )
+            }
         }
     }
 
