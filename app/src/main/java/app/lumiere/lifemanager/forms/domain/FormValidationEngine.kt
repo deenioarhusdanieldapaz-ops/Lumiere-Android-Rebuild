@@ -44,6 +44,26 @@ enum class FormFieldAccessState {
     UNAVAILABLE
 }
 
+/** Owner-supplied policy; the engine never guesses accepted formats or size limits. */
+data class FormAttachmentPolicy(
+    val allowedMimeTypes: Set<String>,
+    val maxBytes: Long
+)
+
+/**
+ * Metadata attested by the attachment-owning provider after it has checked ownership
+ * and content integrity. No bytes, filesystem paths, or sensitive file contents enter validation.
+ */
+data class FormAttachmentEvidence(
+    val providerId: String,
+    val referenceId: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val sha256: String,
+    val ownerVerified: Boolean,
+    val integrityVerified: Boolean
+)
+
 sealed interface FormIndividualValidationResult {
     data class Completed(val fields: List<FormFieldValidationResult>) : FormIndividualValidationResult
     data class Rejected(val reasons: List<String>) : FormIndividualValidationResult
@@ -102,7 +122,7 @@ object FormValidationEngine {
                 issues += FormSessionIssue(id, "VALUE_OUT_OF_BOUNDS")
                 invalidValueFields += id
             } else if (value != null && !FormFieldValueCompatibility.accepts(field.type, value)) {
-                issues += FormSessionIssue(id, "VALUE_TYPE_MISMATCH")
+                issues += FormSessionIssue(id, individualValueIssueCode(field.type, value))
                 invalidValueFields += id
             } else if (value is FormValue.Integer && field.type == FormFieldType.ORDER && value.value < 0) {
                 issues += FormSessionIssue(id, "ORDER_MUST_BE_NON_NEGATIVE")
@@ -191,7 +211,9 @@ object FormValidationEngine {
         input: FormDefinition,
         values: Map<String, FormValue?>,
         sectionId: String? = null,
-        accessStates: Map<String, FormFieldAccessState> = emptyMap()
+        accessStates: Map<String, FormFieldAccessState> = emptyMap(),
+        attachmentPolicies: Map<String, FormAttachmentPolicy> = emptyMap(),
+        attachmentEvidence: Map<String, FormAttachmentEvidence> = emptyMap()
     ): FormIndividualValidationResult {
         val checked = FormDefinitionValidator.validateAndSnapshot(input)
         if (checked is FormDefinitionValidation.Invalid) {
@@ -204,6 +226,17 @@ object FormValidationEngine {
         if (accessStates.keys.any { id -> definition.fields.none { it.fieldId == id } }) {
             return FormIndividualValidationResult.Rejected(listOf("UNKNOWN_ACCESS_FIELD_ID"))
         }
+        if (attachmentPolicies.keys.any { id ->
+                definition.fields.none { it.fieldId == id && it.type in ATTACHMENT_FIELD_TYPES }
+            } || attachmentEvidence.keys.any { id ->
+                definition.fields.none { it.fieldId == id && it.type in ATTACHMENT_FIELD_TYPES }
+            }
+        ) return FormIndividualValidationResult.Rejected(listOf("UNKNOWN_ATTACHMENT_FIELD_ID"))
+        if (attachmentPolicies.values.any { policy ->
+                policy.maxBytes <= 0 || policy.allowedMimeTypes.isEmpty() ||
+                    policy.allowedMimeTypes.any { !FORM_MIME_TYPE.matches(it) }
+            }
+        ) return FormIndividualValidationResult.Rejected(listOf("INVALID_ATTACHMENT_POLICY"))
         if (values.size > MAX_VALIDATION_VALUES) {
             return FormIndividualValidationResult.Rejected(listOf("TOO_MANY_VALIDATION_VALUES"))
         }
@@ -230,13 +263,25 @@ object FormValidationEngine {
                     .map { field ->
                         val externallyUnavailable = accessStates[field.fieldId] == FormFieldAccessState.DENIED ||
                             accessStates[field.fieldId] == FormFieldAccessState.UNAVAILABLE
-                        val fieldIssues = if (externallyUnavailable) emptyList()
-                            else issuesByField[field.fieldId].orEmpty()
+                        val attachmentIssue = attachmentIssue(
+                            field,
+                            values[field.fieldId],
+                            attachmentPolicies[field.fieldId],
+                            attachmentEvidence[field.fieldId]
+                        )
+                        val fieldIssues = when {
+                            externallyUnavailable -> emptyList()
+                            attachmentIssue != null -> issuesByField[field.fieldId].orEmpty() +
+                                FormSessionIssue(field.fieldId, attachmentIssue)
+                            else -> issuesByField[field.fieldId].orEmpty()
+                        }
                         val state = when {
                             field.fieldId !in visible -> FormFieldValidationState.NOT_APPLICABLE
                             accessStates[field.fieldId] == FormFieldAccessState.DENIED ->
                                 FormFieldValidationState.ACCESS_DENIED
                             accessStates[field.fieldId] == FormFieldAccessState.UNAVAILABLE ->
+                                FormFieldValidationState.UNAVAILABLE
+                            attachmentIssue == "ATTACHMENT_VALIDATION_UNAVAILABLE" ->
                                 FormFieldValidationState.UNAVAILABLE
                             fieldIssues.any { it.code == "VALIDATION_UNAVAILABLE" } ->
                                 FormFieldValidationState.UNAVAILABLE
@@ -256,6 +301,42 @@ object FormValidationEngine {
             }
         }
     }
+
+    private fun attachmentIssue(
+        field: FormFieldDefinition,
+        value: FormValue?,
+        policy: FormAttachmentPolicy?,
+        evidence: FormAttachmentEvidence?
+    ): String? {
+        if (field.type !in ATTACHMENT_FIELD_TYPES || value == null) return null
+        val reference = value as? FormValue.Reference ?: return null
+        if (policy == null || evidence == null) return "ATTACHMENT_VALIDATION_UNAVAILABLE"
+        if (evidence.providerId != reference.providerId ||
+            evidence.referenceId != reference.referenceId
+        ) return "ATTACHMENT_REFERENCE_MISMATCH"
+        if (!evidence.ownerVerified) return "ATTACHMENT_OWNER_UNVERIFIED"
+        if (!evidence.integrityVerified || !FORM_SHA256.matches(evidence.sha256)) {
+            return "ATTACHMENT_INTEGRITY_UNVERIFIED"
+        }
+        if (evidence.mimeType !in policy.allowedMimeTypes) return "ATTACHMENT_MIME_NOT_ALLOWED"
+        if (evidence.sizeBytes <= 0 || evidence.sizeBytes > policy.maxBytes) {
+            return "ATTACHMENT_SIZE_OUT_OF_RANGE"
+        }
+        return null
+    }
+
+    private val ATTACHMENT_FIELD_TYPES = setOf(
+        FormFieldType.ATTACHMENT,
+        FormFieldType.IMAGE,
+        FormFieldType.DOCUMENT,
+        FormFieldType.PERSONAL_DOCUMENT
+    )
+    private val FORM_MIME_TYPE = Regex("[A-Za-z0-9!#    /** Runs validation through the existing reducer and its official session states. */
+    fun validateSession(
+^_.+-]{1,64}/[A-Za-z0-9!#    /** Runs validation through the existing reducer and its official session states. */
+    fun validateSession(
+^_.+-]{1,64}")
+    private val FORM_SHA256 = Regex("[A-Fa-f0-9]{64}")
 
     /** Runs validation through the existing reducer and its official session states. */
     fun validateSession(
@@ -310,6 +391,22 @@ object FormValidationEngine {
                         FormValidationSessionResult.Rejected(listOf(finished.reason))
                 }
             }
+        }
+    }
+
+    private fun individualValueIssueCode(type: FormFieldType, value: FormValue): String {
+        if (value !is FormValue.Text) return "VALUE_TYPE_MISMATCH"
+        return when (type) {
+            FormFieldType.INTEGER, FormFieldType.ORDER,
+            FormFieldType.DECIMAL, FormFieldType.CURRENCY, FormFieldType.FINANCIAL,
+            FormFieldType.PERCENTAGE, FormFieldType.QUANTITY -> "INVALID_FORMAT"
+            FormFieldType.DATE -> "INVALID_DATE"
+            FormFieldType.TIME -> "INVALID_TIME"
+            FormFieldType.DATE_TIME -> "INVALID_DATE_TIME"
+            FormFieldType.DATE_TIME_INTERVAL -> "INVALID_INTERVAL"
+            FormFieldType.DURATION -> "INVALID_DURATION"
+            FormFieldType.FREQUENCY -> "INVALID_FREQUENCY"
+            else -> "VALUE_TYPE_MISMATCH"
         }
     }
 
