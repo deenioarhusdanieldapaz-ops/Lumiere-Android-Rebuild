@@ -37,13 +37,7 @@ import app.lumiere.lifemanager.cards.domain.UniversalCardActionIntent
 import app.lumiere.lifemanager.cards.domain.UniversalCardContent
 import app.lumiere.lifemanager.cards.domain.UniversalCardContractValidator
 import app.lumiere.lifemanager.cards.domain.UniversalCardVariant
-
-private val Noir = Color(0xFF101010)
-private val Ivory = Color(0xFFF2EBDD)
-private val Gold = Color(0xFFC5A46D)
-private val Bronze = Color(0xFF9F7A50)
-private val CardSurface = Color(0xFF141414)
-private val CardBorder = Color(0xFF34302A)
+import app.lumiere.lifemanager.ui.theme.LumiereColors
 
 /** Typed destinations keep each card variant routed to its own future module. */
 internal enum class CardDestination(val title: String) {
@@ -108,7 +102,7 @@ fun UniversalCardHub(
     val selected = visibleCards.firstOrNull { it.stableId == selectedCardId }
 
     Column(
-        modifier = modifier.fillMaxWidth().background(Noir).padding(16.dp),
+        modifier = modifier.fillMaxWidth().background(LumiereColors.Noir).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
@@ -119,7 +113,7 @@ fun UniversalCardHub(
                 else -> "Lumière"
             },
             style = MaterialTheme.typography.headlineSmall,
-            color = Gold,
+            color = LumiereColors.Gold,
             modifier = Modifier.semantics { heading() }
         )
 
@@ -158,7 +152,7 @@ fun UniversalCardHub(
                     onClick = { showAll = false },
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                         containerColor = Color.Transparent,
-                        contentColor = Gold
+                        contentColor = LumiereColors.Gold
                     )
                 ) { Text("Voltar") }
             }
@@ -174,8 +168,8 @@ fun UniversalCardHub(
                     Button(
                         onClick = { showAll = true },
                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                            containerColor = Gold,
-                            contentColor = Noir
+                            containerColor = LumiereColors.Gold,
+                            contentColor = LumiereColors.Noir
                         )
                     ) {
                         Text("Ver todos os cartões")
@@ -193,8 +187,8 @@ fun UniversalCardHub(
 private fun EmptyCardPlaceholder() {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        border = BorderStroke(1.dp, CardBorder),
-        colors = CardDefaults.cardColors(containerColor = CardSurface)
+        border = BorderStroke(1.dp, LumiereColors.Border),
+        colors = CardDefaults.cardColors(containerColor = LumiereColors.Surface)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(20.dp),
@@ -202,13 +196,13 @@ private fun EmptyCardPlaceholder() {
         ) {
             Text(
                 "Cartão disponível",
-                color = Ivory,
+                color = LumiereColors.Ivory,
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.semantics { heading() }
             )
             Text(
                 "Aguardando conteúdo real dos módulos.",
-                color = Bronze
+                color = LumiereColors.Bronze
             )
         }
     }
@@ -221,8 +215,8 @@ private fun CardDestinationPage(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        border = BorderStroke(1.dp, CardBorder),
-        colors = CardDefaults.cardColors(containerColor = CardSurface)
+        border = BorderStroke(1.dp, LumiereColors.Border),
+        colors = CardDefaults.cardColors(containerColor = LumiereColors.Surface)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(20.dp),
@@ -230,23 +224,23 @@ private fun CardDestinationPage(
         ) {
             Text(
                 destination.title,
-                color = Ivory,
+                color = LumiereColors.Ivory,
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.semantics { heading() }
             )
             Text(
                 "Esta área ainda não está integrada.",
-                color = Gold
+                color = LumiereColors.Gold
             )
             Text(
                 "O destino de navegação está preparado. O conteúdo e as operações reais só estarão disponíveis quando o módulo correspondente for implementado.",
-                color = Bronze
+                color = LumiereColors.Bronze
             )
             Button(
                 onClick = onBack,
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                     containerColor = Color.Transparent,
-                    contentColor = Gold
+                    contentColor = LumiereColors.Gold
                 )
             ) { Text("Voltar") }
         }
@@ -261,8 +255,8 @@ private fun UniversalCardTile(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        border = BorderStroke(1.dp, CardBorder),
-        colors = CardDefaults.cardColors(containerColor = CardSurface)
+        border = BorderStroke(1.dp, LumiereColors.Border),
+        colors = CardDefaults.cardColors(containerColor = LumiereColors.Surface)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -280,27 +274,27 @@ private fun UniversalCardTile(
             ) {
                 Text(
                     isolateForDisplay(card.title),
-                    color = Ivory,
+                    color = LumiereColors.Ivory,
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.semantics { heading() }
                 )
-                card.subtitle?.let { Text(isolateForDisplay(it), color = Bronze) }
+                card.subtitle?.let { Text(isolateForDisplay(it), color = LumiereColors.Bronze) }
                 Text(
                     variantLabel(card.variant),
-                    color = Gold,
+                    color = LumiereColors.Gold,
                     style = MaterialTheme.typography.labelSmall
                 )
-                Text(isolateForDisplay(previewContentSummary(card.content)), color = Ivory)
+                Text(isolateForDisplay(previewContentSummary(card.content)), color = LumiereColors.Ivory)
                 if (card.detailsText != null) {
                     Text(
                         "Texto completo disponível nos detalhes",
-                        color = Bronze,
+                        color = LumiereColors.Bronze,
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
                 Text(
                     "Estado: ${stateLabel(card.state)} · Prioridade: ${priorityLabel(card.priority)}",
-                    color = Bronze
+                    color = LumiereColors.Bronze
                 )
             }
             IconButton(
@@ -309,7 +303,7 @@ private fun UniversalCardTile(
                     contentDescription = "Abrir detalhes de ${isolateForDisplay(card.title)}"
                 }
             ) {
-                Text("›", color = Gold, style = MaterialTheme.typography.headlineMedium)
+                Text("›", color = LumiereColors.Gold, style = MaterialTheme.typography.headlineMedium)
             }
         }
     }
@@ -323,8 +317,8 @@ private fun CardDetail(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        border = BorderStroke(1.dp, CardBorder),
-        colors = CardDefaults.cardColors(containerColor = CardSurface)
+        border = BorderStroke(1.dp, LumiereColors.Border),
+        colors = CardDefaults.cardColors(containerColor = LumiereColors.Surface)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -332,22 +326,22 @@ private fun CardDetail(
         ) {
             Text(
                 isolateForDisplay(card.title),
-                color = Ivory,
+                color = LumiereColors.Ivory,
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.semantics { heading() }
             )
-            card.subtitle?.let { Text(isolateForDisplay(it), color = Bronze) }
-            Text(isolateForDisplay(contentSummary(card.content)), color = Ivory)
+            card.subtitle?.let { Text(isolateForDisplay(it), color = LumiereColors.Bronze) }
+            Text(isolateForDisplay(contentSummary(card.content)), color = LumiereColors.Ivory)
             card.detailsText?.let { fullText ->
-                Text("Detalhes completos", color = Gold, style = MaterialTheme.typography.titleMedium)
-                Text(isolateForDisplay(fullText), color = Ivory)
+                Text("Detalhes completos", color = LumiereColors.Gold, style = MaterialTheme.typography.titleMedium)
+                Text(isolateForDisplay(fullText), color = LumiereColors.Ivory)
             }
-            Text("Módulo: ${isolateForDisplay(card.sourceModuleId)}", color = Bronze)
-            Text("Estado: ${stateLabel(card.state)}", color = Ivory)
-            Text("Prioridade: ${priorityLabel(card.priority)}", color = Ivory)
-            Text("Privacidade: ${card.privacyLevel}", color = Gold)
+            Text("Módulo: ${isolateForDisplay(card.sourceModuleId)}", color = LumiereColors.Bronze)
+            Text("Estado: ${stateLabel(card.state)}", color = LumiereColors.Ivory)
+            Text("Prioridade: ${priorityLabel(card.priority)}", color = LumiereColors.Ivory)
+            Text("Privacidade: ${card.privacyLevel}", color = LumiereColors.Gold)
             card.metadata.forEach { (key, value) ->
-                Text("${isolateForDisplay(key)}: ${isolateForDisplay(value)}", color = Ivory)
+                Text("${isolateForDisplay(key)}: ${isolateForDisplay(value)}", color = LumiereColors.Ivory)
             }
             card.primaryAction?.let { action ->
                 val enabled = action.available && onAction != null
@@ -356,8 +350,8 @@ private fun CardDetail(
                     onClick = { onAction?.invoke(action) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = Gold,
-                        contentColor = Noir
+                        containerColor = LumiereColors.Gold,
+                        contentColor = LumiereColors.Noir
                     )
                 ) {
                     Text(isolateForDisplay(actionDisplayLabel(action, enabled)))
@@ -370,9 +364,9 @@ private fun CardDetail(
                     onClick = { onAction?.invoke(action) },
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                         containerColor = Color.Transparent,
-                        contentColor = Gold,
+                        contentColor = LumiereColors.Gold,
                         disabledContainerColor = Color.Transparent,
-                        disabledContentColor = Bronze
+                        disabledContentColor = LumiereColors.Bronze
                     )
                 ) {
                     Text(isolateForDisplay(actionDisplayLabel(action, enabled)))
@@ -382,7 +376,7 @@ private fun CardDetail(
                 onClick = onBack,
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                     containerColor = Color.Transparent,
-                    contentColor = Gold
+                    contentColor = LumiereColors.Gold
                 )
             ) { Text("Voltar") }
         }
