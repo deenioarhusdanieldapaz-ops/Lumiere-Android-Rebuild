@@ -47,6 +47,11 @@ class FormDraftWorkflowCoordinator(
             )
         ) return FormDraftWorkflowResult.Rejected
 
+        val selectedMode = (FormModeSelector.select(safeDefinition)
+            as? FormModeSelection.Selected)?.mode
+            ?: return FormDraftWorkflowResult.Rejected
+        if (session.mode != selectedMode) return FormDraftWorkflowResult.Rejected
+
         val privacy = mostRestrictivePrivacy(safeDefinition)
         if (privacy == FormPrivacyLevel.L2 || privacy == FormPrivacyLevel.L3) {
             return FormDraftWorkflowResult.SecureAccessRequired
@@ -105,6 +110,9 @@ class FormDraftWorkflowCoordinator(
         if (privacy == FormPrivacyLevel.L2 || privacy == FormPrivacyLevel.L3) {
             return FormDraftWorkflowResult.SecureAccessRequired
         }
+        if (privacy != mostRestrictivePrivacy(safeDefinition)) {
+            return FormDraftWorkflowResult.SchemaUnavailable
+        }
 
         val payload = loaded.payload
         val expectedFieldIds = safeDefinition.fields.map { it.fieldId }.toSet()
@@ -118,7 +126,9 @@ class FormDraftWorkflowCoordinator(
         val selectedMode = (FormModeSelector.select(safeDefinition)
             as? FormModeSelection.Selected)?.mode
             ?: return FormDraftWorkflowResult.SchemaUnavailable
-        if (storedMode != selectedMode) return FormDraftWorkflowResult.SchemaUnavailable
+        if (storedMode != selectedMode || storedMode != initial.mode) {
+            return FormDraftWorkflowResult.SchemaUnavailable
+        }
 
         // The restored session is EDITING, never READY_TO_SUBMIT. All prior
         // section-validation receipts are discarded and must be produced again.
