@@ -1,0 +1,391 @@
+package app.lumiere.lifemanager.forms.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import app.lumiere.lifemanager.forms.domain.FormDefinition
+import app.lumiere.lifemanager.forms.domain.FormDefinitionValidation
+import app.lumiere.lifemanager.forms.domain.FormDefinitionValidator
+import app.lumiere.lifemanager.forms.domain.FormFieldDefinition
+import app.lumiere.lifemanager.forms.domain.FormFieldType
+import app.lumiere.lifemanager.forms.domain.FormPrivacyLevel
+import app.lumiere.lifemanager.forms.domain.FormSessionSnapshot
+import app.lumiere.lifemanager.forms.domain.FormValue
+import app.lumiere.lifemanager.forms.domain.FormVisibilityOperator
+import app.lumiere.lifemanager.forms.ui.components.LumiereAlertMessage
+import app.lumiere.lifemanager.forms.ui.components.LumiereAttachmentField
+import app.lumiere.lifemanager.forms.ui.components.LumiereDateField
+import app.lumiere.lifemanager.forms.ui.components.LumiereEmptyState
+import app.lumiere.lifemanager.forms.ui.components.LumiereErrorState
+import app.lumiere.lifemanager.forms.ui.components.LumiereInlineMessage
+import app.lumiere.lifemanager.forms.ui.components.LumiereMultiSelectionField
+import app.lumiere.lifemanager.forms.ui.components.LumiereNumberField
+import app.lumiere.lifemanager.forms.ui.components.LumiereSingleSelectionField
+import app.lumiere.lifemanager.forms.ui.components.LumiereTextField
+import app.lumiere.lifemanager.forms.ui.components.LumiereTimeField
+import app.lumiere.lifemanager.ui.theme.LumiereColors
+import app.lumiere.lifemanager.ui.theme.LumiereSpacing
+
+/**
+ * Declarative Compose renderer for validated universal form definitions.
+ *
+ * The renderer only presents fields and forwards typed edits. It does not persist data,
+ * authorize access, run module operations, or decide submission outcomes.
+ */
+@Composable
+fun LumiereUniversalFormRenderer(
+    definition: FormDefinition,
+    session: FormSessionSnapshot,
+    modifier: Modifier = Modifier,
+    onValueChange: (fieldId: String, value: FormValue?) -> Unit,
+    onAddAttachment: (fieldId: String) -> Unit = {}
+) {
+    val validation = remember(definition) {
+        FormDefinitionValidator.validateAndSnapshot(definition)
+    }
+
+    val safeDefinition = (validation as? FormDefinitionValidation.Valid)?.snapshot
+    if (safeDefinition == null) {
+        val reasons = (validation as? FormDefinitionValidation.Invalid)
+            ?.reasons
+            ?.joinToString()
+            ?: "FORM_DEFINITION_INVALID"
+        LumiereErrorState(
+            message = reasons,
+            modifier = modifier
+        )
+        return
+    }
+
+    if (session.formId != safeDefinition.formId ||
+        session.moduleId != safeDefinition.moduleId ||
+        session.schemaVersion != safeDefinition.schemaVersion ||
+        session.values.keys != safeDefinition.fields.map { it.fieldId }.toSet()
+    ) {
+        LumiereErrorState(
+            message = "FORM_SESSION_DEFINITION_MISMATCH",
+            modifier = modifier
+        )
+        return
+    }
+
+    val orderedSections = remember(safeDefinition) {
+        safeDefinition.sections.sortedBy { it.position }
+    }
+    val visibleFieldIds = remember(safeDefinition, session.values) {
+        safeDefinition.fields.filter { field ->
+            isFieldVisible(field, safeDefinition.fields.associateBy { it.fieldId }, session.values)
+        }.map { it.fieldId }.toSet()
+    }
+    val editable = session.status == app.lumiere.lifemanager.forms.domain.FormSessionStatus.EDITING ||
+        session.status == app.lumiere.lifemanager.forms.domain.FormSessionStatus.VALIDATION_FAILED
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(LumiereSpacing.lg)
+    ) {
+        Text(
+            text = safeDefinition.title,
+            style = MaterialTheme.typography.headlineSmall,
+            color = LumiereColors.Ivory
+        )
+
+        orderedSections.forEach { section ->
+            val sectionFields = safeDefinition.fields.filter {
+                it.sectionId == section.sectionId && it.fieldId in visibleFieldIds
+            }
+            if (sectionFields.isNotEmpty()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = LumiereColors.Surface,
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Column(
+                        modifier = Modifier.padding(LumiereSpacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(LumiereSpacing.md)
+                    ) {
+                        Text(
+                            text = section.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = LumiereColors.Gold
+                        )
+                        section.description?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = LumiereColors.MutedIvory
+                            )
+                        }
+                        sectionFields.forEach { field ->
+                            val fieldIssues = session.issues
+                                .filter { it.fieldId == field.fieldId }
+                                .map { it.code }
+                            LumiereFormFieldRenderer(
+                                field = field,
+                                value = session.values[field.fieldId],
+                                issueCodes = fieldIssues,
+                                enabled = editable,
+                                onValueChange = { value ->
+                                    onValueChange(field.fieldId, value)
+                                },
+                                onAddAttachment = { onAddAttachment(field.fieldId) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (visibleFieldIds.isEmpty()) {
+            LumiereEmptyState(
+                title = "Nenhum campo disponível",
+                description = "Os campos deste formulário ainda não estão visíveis."
+            )
+        }
+    }
+}
+
+@Composable
+private fun LumiereFormFieldRenderer(
+    field: FormFieldDefinition,
+    value: FormValue?,
+    issueCodes: List<String>,
+    enabled: Boolean,
+    onValueChange: (FormValue?) -> Unit,
+    onAddAttachment: () -> Unit
+) {
+    val errorMessage = issueCodes.firstOrNull()
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(LumiereSpacing.xs)
+    ) {
+        // Until the trusted sensitive-content gate is integrated, protected classifications
+        // fail closed: neither values nor editable controls are exposed here.
+        if (field.classification == FormPrivacyLevel.L2 ||
+            field.classification == FormPrivacyLevel.L3
+        ) {
+            LumiereAlertMessage(
+                title = "Conteúdo protegido",
+                message = "Este campo requer a integração do controlo de privacidade."
+            )
+            return@Column
+        }
+
+        when (field.type) {
+            FormFieldType.SHORT_TEXT,
+            FormFieldType.LONG_TEXT,
+            FormFieldType.FORMATTED_TEXT,
+            FormFieldType.SEARCH,
+            FormFieldType.NOTE -> {
+                LumiereTextField(
+                    label = field.label,
+                    value = (value as? FormValue.Text)?.value.orEmpty(),
+                    onValueChange = { onValueChange(if (it.isEmpty()) null else FormValue.Text(it)) },
+                    supportingText = field.description,
+                    errorMessage = errorMessage,
+                    required = field.required,
+                    singleLine = field.type != FormFieldType.LONG_TEXT,
+                    enabled = enabled
+                )
+            }
+
+            FormFieldType.INTEGER,
+            FormFieldType.DECIMAL,
+            FormFieldType.CURRENCY,
+            FormFieldType.PERCENTAGE,
+            FormFieldType.QUANTITY -> {
+                val decimal = field.type != FormFieldType.INTEGER
+                val current = when (value) {
+                    is FormValue.Integer -> value.value.toString()
+                    is FormValue.Decimal -> value.exactValue
+                    is FormValue.Text -> value.value
+                    else -> ""
+                }
+                LumiereNumberField(
+                    label = field.label,
+                    value = current,
+                    onValueChange = { input ->
+                        val next = when {
+                            input.isBlank() -> null
+                            decimal -> runCatching { FormValue.Decimal(input) }
+                                .getOrElse { FormValue.Text(input) }
+                            else -> input.toLongOrNull()?.let(FormValue::Integer)
+                                ?: FormValue.Text(input)
+                        }
+                        onValueChange(next)
+                    },
+                    allowDecimal = decimal,
+                    supportingText = field.description,
+                    errorMessage = errorMessage,
+                    required = field.required,
+                    enabled = enabled
+                )
+            }
+
+            FormFieldType.DATE -> {
+                LumiereDateField(
+                    label = field.label,
+                    isoDate = (value as? FormValue.DateValue)?.isoDate.orEmpty(),
+                    onDateChange = { onValueChange(FormValue.DateValue(it)) },
+                    errorMessage = errorMessage,
+                    required = field.required,
+                    enabled = enabled
+                )
+            }
+
+            FormFieldType.TIME -> {
+                LumiereTimeField(
+                    label = field.label,
+                    isoTime = (value as? FormValue.TimeValue)?.isoTime.orEmpty(),
+                    onTimeChange = { onValueChange(FormValue.TimeValue(it)) },
+                    errorMessage = errorMessage,
+                    required = field.required,
+                    enabled = enabled
+                )
+            }
+
+            FormFieldType.SINGLE_SELECTION,
+            FormFieldType.EXCLUSIVE_OPTIONS,
+            FormFieldType.PRIORITY,
+            FormFieldType.STATE,
+            FormFieldType.CATEGORY,
+            FormFieldType.ORDER -> {
+                val selected = (value as? FormValue.Selection)?.selectedIds?.firstOrNull()
+                LumiereSingleSelectionField(
+                    label = field.label,
+                    options = field.formatting.options,
+                    selectedId = selected,
+                    onSelectionChange = { onValueChange(FormValue.Selection(listOf(it))) },
+                    enabled = enabled
+                )
+                if (errorMessage != null) LumiereInlineMessage(errorMessage, isError = true)
+            }
+
+            FormFieldType.MULTI_SELECTION,
+            FormFieldType.SEARCHABLE_LIST,
+            FormFieldType.TAGS -> {
+                LumiereMultiSelectionField(
+                    label = field.label,
+                    options = field.formatting.options,
+                    selectedIds = (value as? FormValue.Selection)?.selectedIds?.toSet().orEmpty(),
+                    onSelectionChange = { onValueChange(FormValue.Selection(it.toList())) },
+                    enabled = enabled
+                )
+                if (errorMessage != null) LumiereInlineMessage(errorMessage, isError = true)
+            }
+
+            FormFieldType.ATTACHMENT,
+            FormFieldType.IMAGE,
+            FormFieldType.DOCUMENT -> {
+                val attachment = value as? FormValue.Reference
+                LumiereAttachmentField(
+                    label = field.label,
+                    attachments = listOfNotNull(attachment),
+                    onAddAttachment = onAddAttachment,
+                    onRemoveAttachment = { onValueChange(null) },
+                    enabled = enabled
+                )
+                if (errorMessage != null) LumiereInlineMessage(errorMessage, isError = true)
+            }
+
+            else -> {
+                LumiereAlertMessage(
+                    title = field.label,
+                    message = "Este tipo de campo ainda não tem um componente visual ligado."
+                )
+            }
+        }
+
+        if (field.description != null &&
+            field.type !in setOf(
+                FormFieldType.SHORT_TEXT,
+                FormFieldType.LONG_TEXT,
+                FormFieldType.FORMATTED_TEXT,
+                FormFieldType.SEARCH,
+                FormFieldType.NOTE,
+                FormFieldType.INTEGER,
+                FormFieldType.DECIMAL,
+                FormFieldType.CURRENCY,
+                FormFieldType.PERCENTAGE,
+                FormFieldType.QUANTITY
+            )
+        ) {
+            Text(
+                text = field.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = LumiereColors.MutedIvory
+            )
+        }
+        if (errorMessage != null && field.type !in setOf(
+                FormFieldType.SINGLE_SELECTION,
+                FormFieldType.EXCLUSIVE_OPTIONS,
+                FormFieldType.PRIORITY,
+                FormFieldType.STATE,
+                FormFieldType.CATEGORY,
+                FormFieldType.ORDER,
+                FormFieldType.MULTI_SELECTION,
+                FormFieldType.SEARCHABLE_LIST,
+                FormFieldType.TAGS,
+                FormFieldType.ATTACHMENT,
+                FormFieldType.IMAGE,
+                FormFieldType.DOCUMENT
+            )
+        ) {
+            LumiereInlineMessage(errorMessage, isError = true)
+        }
+    }
+}
+
+private fun isFieldVisible(
+    field: FormFieldDefinition,
+    fieldsById: Map<String, FormFieldDefinition>,
+    values: Map<String, FormValue?>
+): Boolean {
+    val rule = field.visibility ?: return true
+    val dependency = fieldsById[rule.dependsOnFieldId] ?: return false
+    if (!isFieldVisible(dependency, fieldsById, values)) return false
+    val value = values[dependency.fieldId]
+    val expected = rule.expectedValue
+    return when (rule.operator) {
+        FormVisibilityOperator.IS_SET -> !isEmpty(value)
+        FormVisibilityOperator.IS_NOT_SET -> isEmpty(value)
+        FormVisibilityOperator.EQUALS -> !isEmpty(value) && value.asVisibilityText() == expected
+        FormVisibilityOperator.NOT_EQUALS -> !isEmpty(value) && value.asVisibilityText() != expected
+        FormVisibilityOperator.CONTAINS -> when (value) {
+            is FormValue.Text -> value.value.contains(expected.orEmpty())
+            is FormValue.Selection -> expected in value.selectedIds
+            else -> false
+        }
+    }
+}
+
+private fun isEmpty(value: FormValue?): Boolean = when (value) {
+    null -> true
+    is FormValue.Text -> value.value.isBlank()
+    is FormValue.Selection -> value.selectedIds.isEmpty()
+    is FormValue.Reference -> value.referenceId.isBlank()
+    else -> false
+}
+
+private fun FormValue?.asVisibilityText(): String? = when (this) {
+    is FormValue.Text -> value
+    is FormValue.Integer -> value.toString()
+    is FormValue.Decimal -> exactValue
+    is FormValue.BooleanValue -> value.toString()
+    is FormValue.DateValue -> isoDate
+    is FormValue.TimeValue -> isoTime
+    is FormValue.DateTimeValue -> isoDateTime
+    is FormValue.Selection -> selectedIds.joinToString(",")
+    is FormValue.Reference -> referenceId
+    is FormValue.DateTimeIntervalValue -> "$start/$end"
+    is FormValue.DurationValue -> "$seconds:$nanos"
+    is FormValue.FrequencyValue -> "$intervalCount:${unit.name}"
+    null -> null
+}
