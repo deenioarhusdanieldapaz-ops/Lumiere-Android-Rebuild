@@ -112,7 +112,9 @@ class FormDraftWorkflowCoordinatorInstrumentedTest {
                 draftId = draftId,
                 moduleId = "forms-test",
                 formId = "draft.workflow",
-                schemaVersion = 1,
+                // Simulate a draft written by a newer schema while this app
+                // still supports schema version 1.
+                schemaVersion = 2,
                 mode = app.lumiere.lifemanager.forms.domain.FormMode.QUICK,
                 privacyLevel = FormPrivacyLevel.L1,
                 payload = FormDraftPayload(
@@ -124,7 +126,7 @@ class FormDraftWorkflowCoordinatorInstrumentedTest {
             )
             assertEquals(draftId, saved.draftId)
             assertTrue(
-                coordinator.recover(definition(schemaVersion = 2), draftId) is
+                coordinator.recover(form, draftId) is
                     FormDraftWorkflowResult.SchemaUnavailable
             )
         } finally {
