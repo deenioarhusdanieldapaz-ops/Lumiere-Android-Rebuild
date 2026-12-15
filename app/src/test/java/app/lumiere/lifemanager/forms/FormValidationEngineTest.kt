@@ -267,6 +267,44 @@ class FormValidationEngineTest {
     }
 
     @Test
+    fun hiddenConditionalFieldValueIsPreservedAndRevalidatedWhenShown() {
+        val form = definition(listOf(
+            field("enabled", FormFieldType.TOGGLE),
+            field(
+                "details",
+                type = FormFieldType.LONG_TEXT,
+                required = true,
+                visibility = FormVisibilityRule("enabled", FormVisibilityOperator.EQUALS, "true")
+            ).copy(initialValue = FormValue.Text("Rascunho preservado"))
+        ))
+        val created = FormSessionStateMachine.create(form) as FormSessionCreation.Created
+        val initialized = (FormSessionStateMachine.transition(
+            created.session, FormSessionEvent.InitializationCompleted
+        ) as app.lumiere.lifemanager.forms.domain.FormSessionTransition.Accepted).session
+
+        val hiddenValidation = FormValidationEngine.validateSession(form, initialized) as
+            FormValidationSessionResult.Completed
+        assertTrue(hiddenValidation.issues.isEmpty())
+        assertEquals(
+            FormValue.Text("Rascunho preservado"),
+            hiddenValidation.session.values["details"]
+        )
+
+        val enabled = (FormSessionStateMachine.transition(
+            hiddenValidation.session,
+            FormSessionEvent.FieldValueChanged("enabled", FormValue.BooleanValue(true))
+        ) as app.lumiere.lifemanager.forms.domain.FormSessionTransition.Accepted).session
+        val visibleValidation = FormValidationEngine.validateSession(form, enabled) as
+            FormValidationSessionResult.Completed
+
+        assertTrue(visibleValidation.issues.isEmpty())
+        assertEquals(
+            FormValue.Text("Rascunho preservado"),
+            visibleValidation.session.values["details"]
+        )
+    }
+
+    @Test
     fun rejectsUnknownAndWronglyTypedValuesAtBoundary() {
         val form = definition(listOf(field("amount", FormFieldType.CURRENCY)))
         val unknown = FormValidationEngine.validate(form, mapOf("other" to FormValue.Text("x")))
