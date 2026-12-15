@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.lumiere.lifemanager.security.BiometricKeyInvalidatedException
+import app.lumiere.lifemanager.ui.theme.LumiereTheme
 import app.lumiere.lifemanager.security.BiometricKeyManagement
 import app.lumiere.lifemanager.security.BiometricKeyUnavailableException
 import java.security.SecureRandom
@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val scope = rememberCoroutineScope()
 
-            MaterialTheme {
+            LumiereTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     Column(
                         modifier = Modifier
