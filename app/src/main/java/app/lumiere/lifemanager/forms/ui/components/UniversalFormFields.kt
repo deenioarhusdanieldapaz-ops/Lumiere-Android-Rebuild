@@ -6,10 +6,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -20,6 +20,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -107,6 +108,7 @@ fun LumiereNumberField(
 }
 
 /** Opens a visual Material calendar and returns the selected date as ISO-8601 (yyyy-MM-dd). */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LumiereDateField(
     label: String,
@@ -121,10 +123,14 @@ fun LumiereDateField(
     val selectedDate = remember(isoDate) {
         runCatching { LocalDate.parse(isoDate) }.getOrNull()
     }
+    val selectedDateMillis = selectedDate
+        ?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
     val datePickerState = rememberDatePickerState(
-        initialSelectedDateMillis = selectedDate
-            ?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
+        initialSelectedDateMillis = selectedDateMillis
     )
+    LaunchedEffect(selectedDateMillis) {
+        datePickerState.selectedDateMillis = selectedDateMillis
+    }
 
     OutlinedTextField(
         value = isoDate,
@@ -181,6 +187,7 @@ fun LumiereDateField(
 }
 
 /** Opens a visual 24-hour clock and returns the selected time as ISO-8601 (HH:mm). */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LumiereTimeField(
     label: String,
