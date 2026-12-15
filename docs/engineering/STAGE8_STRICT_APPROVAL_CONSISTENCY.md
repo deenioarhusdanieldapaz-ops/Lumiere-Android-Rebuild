@@ -111,3 +111,11 @@ A implementação genérica está pronta para receber providers confiáveis, mas
 ## Estado deste documento
 
 A implementação genérica e os testes adicionais estão registados. A Etapa 8 só poderá ser declarada concluída depois de CI verde no commit final, integração de um provider/consumidor real quando os módulos proprietários existirem e revisão/aceitação explícita do proprietário. Não se inventam módulos, permissões ou consumidores para satisfazer artificialmente o critério.
+
+## Validação final — CI #130
+
+Após a correção de conclusão e idempotência para STRICT com aprovação humana, a CI #130 terminou com **success** no commit `06610a670adf0ee1ecf11568084038f5f206cc62` (15/12/2026). O job único `build` concluiu com sucesso todas as etapas: verificação da documentação, build/testes/lint, schema Room, configuração KVM, testes instrumentados Android, upload do APK debug e relatórios.
+
+A correção distingue a origem da autorização na conclusão e na verificação idempotente: STRICT com evidência de autorização automática espera `POLICY_CONSUMED`; STRICT que prosseguiu por aprovação humana espera `CONSUMED`. O teste instrumentado `strictHumanApprovalExecutesEffectAndPersistsHumanOrigin` passou nesta execução.
+
+**Estado:** os mecanismos genéricos da Etapa 8 e a respetiva bateria de CI estão validados no commit acima. Isto não declara integração de produção concluída: continua a faltar provider confiável e consumidor real dos módulos proprietários, que só poderão ser integrados quando esses módulos existirem. A política predefinida permanece deny-by-default. A Etapa 8 fica tecnicamente validada no seu âmbito genérico, com essa dependência explicitamente pendente.
