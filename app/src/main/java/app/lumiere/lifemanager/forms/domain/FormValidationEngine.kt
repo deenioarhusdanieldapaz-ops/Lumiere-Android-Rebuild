@@ -37,6 +37,13 @@ data class FormFieldValidationResult(
     val issues: List<FormSessionIssue> = emptyList()
 )
 
+/** Access is decided by the owning module; the pure validator only consumes its explicit result. */
+enum class FormFieldAccessState {
+    GRANTED,
+    DENIED,
+    UNAVAILABLE
+}
+
 sealed interface FormIndividualValidationResult {
     data class Completed(val fields: List<FormFieldValidationResult>) : FormIndividualValidationResult
     data class Rejected(val reasons: List<String>) : FormIndividualValidationResult
@@ -59,6 +66,13 @@ object FormValidationEngine {
         input: FormDefinition,
         values: Map<String, FormValue?>,
         sectionId: String? = null
+    ): FormValidationResult = validateInternal(input, values, sectionId, includeRelationalRules = true)
+
+    private fun validateInternal(
+        input: FormDefinition,
+        values: Map<String, FormValue?>,
+        sectionId: String?,
+        includeRelationalRules: Boolean
     ): FormValidationResult {
         val checked = FormDefinitionValidator.validateAndSnapshot(input)
         if (checked is FormDefinitionValidation.Invalid) return FormValidationResult.Rejected(checked.reasons)
@@ -135,7 +149,7 @@ object FormValidationEngine {
             }
         }
 
-        definition.relationalRules.forEach { rule ->
+        if (includeRelationalRules) definition.relationalRules.forEach { rule ->
             if (sectionId != null) {
                 val sourceIndex = sectionIndexes[fields.getValue(rule.sourceFieldId).sectionId] ?: return@forEach
                 val targetIndex = sectionIndexes[fields.getValue(rule.targetFieldId).sectionId] ?: return@forEach
@@ -175,7 +189,8 @@ object FormValidationEngine {
     fun validateIndividual(
         input: FormDefinition,
         values: Map<String, FormValue?>,
-        sectionId: String? = null
+        sectionId: String? = null,
+        accessStates: Map<String, FormFieldAccessState> = emptyMap()
     ): FormIndividualValidationResult {
         val checked = FormDefinitionValidator.validateAndSnapshot(input)
         if (checked is FormDefinitionValidation.Invalid) {
@@ -185,7 +200,15 @@ object FormValidationEngine {
         if (sectionId != null && definition.sections.none { it.sectionId == sectionId }) {
             return FormIndividualValidationResult.Rejected(listOf("UNKNOWN_VALIDATION_SECTION"))
         }
-        return when (val validation = validate(definition, values, sectionId)) {
+        if (accessStates.keys.any { id -> definition.fields.none { it.fieldId == id } }) {
+            return FormIndividualValidationResult.Rejected(listOf("UNKNOWN_ACCESS_FIELD_ID"))
+        }
+        if (values.size > MAX_VALIDATION_VALUES) {
+            return FormIndividualValidationResult.Rejected(listOf("TOO_MANY_VALIDATION_VALUES"))
+        }
+        // Individual validation deliberately excludes cross-field relational rules.
+        val validation = validateInternal(definition, values, sectionId, includeRelationalRules = false)
+        return when (validation) {
             is FormValidationResult.Rejected ->
                 FormIndividualValidationResult.Rejected(validation.reasons)
             is FormValidationResult.Completed -> {
@@ -197,9 +220,14 @@ object FormValidationEngine {
                         val fieldIssues = issuesByField[field.fieldId].orEmpty()
                         val state = when {
                             field.fieldId !in visible -> FormFieldValidationState.NOT_APPLICABLE
+                            accessStates[field.fieldId] == FormFieldAccessState.DENIED ->
+                                FormFieldValidationState.ACCESS_DENIED
+                            accessStates[field.fieldId] == FormFieldAccessState.UNAVAILABLE ->
+                                FormFieldValidationState.UNAVAILABLE
                             fieldIssues.any { it.code == "VALIDATION_UNAVAILABLE" } ->
                                 FormFieldValidationState.UNAVAILABLE
-                            fieldIssues.isNotEmpty() -> FormFieldValidationState.INVALID
+                            fieldIssues.isNotEmpty() && accessStates[field.fieldId] != FormFieldAccessState.DENIED ->
+                                FormFieldValidationState.INVALID
                             else -> FormFieldValidationState.VALID
                         }
                         FormFieldValidationResult(
