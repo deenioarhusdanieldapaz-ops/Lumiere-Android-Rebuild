@@ -53,9 +53,11 @@ object FormValidationEngine {
         if (suppliedValues.keys.any { it !in fields }) {
             return FormValidationResult.Rejected(listOf("UNKNOWN_VALUE_FIELD_ID"))
         }
+        val visibleFieldIds = definition.visibleFieldIds(suppliedValues)
         val issues = linkedSetOf<FormSessionIssue>()
         val invalidValueFields = mutableSetOf<String>()
         suppliedValues.forEach { (id, value) ->
+            if (id !in visibleFieldIds) return@forEach
             val field = fields.getValue(id)
             if (!bounded(value)) {
                 issues += FormSessionIssue(id, "VALUE_OUT_OF_BOUNDS")
@@ -84,24 +86,9 @@ object FormValidationEngine {
             ) value.copy(selectedIds = Collections.unmodifiableList(ArrayList(value.selectedIds)))
             else value
         }
-        val visibility = mutableMapOf<String, Boolean>()
-
-        fun isVisible(id: String): Boolean {
-            visibility[id]?.let { return it }
-            val field = fields[id] ?: return false
-            val rule = field.visibility ?: run {
-                visibility[id] = true
-                return true
-            }
-            val result = isVisible(rule.dependsOnFieldId) &&
-                visibilityMatches(current[rule.dependsOnFieldId], rule.operator, rule.expectedValue)
-            visibility[id] = result
-            return result
-        }
-
         definition.fields.forEach { field ->
             if (sectionId != null && field.sectionId != sectionId) return@forEach
-            if (!isVisible(field.fieldId)) return@forEach
+            if (field.fieldId !in visibleFieldIds) return@forEach
             val value = current[field.fieldId]
             if (field.fieldId in invalidValueFields) return@forEach
             if (field.required && empty(value)) issues += FormSessionIssue(field.fieldId, "REQUIRED")
@@ -118,7 +105,7 @@ object FormValidationEngine {
                 val targetIndex = sectionIndexes[fields.getValue(rule.targetFieldId).sectionId] ?: return@forEach
                 if (maxOf(sourceIndex, targetIndex) != sectionIndexes[sectionId]) return@forEach
             }
-            if (!isVisible(rule.sourceFieldId) || !isVisible(rule.targetFieldId) ||
+            if (rule.sourceFieldId !in visibleFieldIds || rule.targetFieldId !in visibleFieldIds ||
                 rule.sourceFieldId in invalidValueFields || rule.targetFieldId in invalidValueFields
             ) return@forEach
             val source = current[rule.sourceFieldId]

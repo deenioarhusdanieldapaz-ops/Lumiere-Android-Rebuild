@@ -220,6 +220,90 @@ fun FormDefinition.immutableSnapshot(): FormDefinition {
     )
 }
 
+/**
+ * Resolves visibility from the current values using the same declarative rules
+ * used by the renderer and validation engine. Invalid dependency values fail closed.
+ */
+fun FormDefinition.visibleFieldIds(values: Map<String, FormValue?>): Set<String> {
+    val fieldsById = fields.associateBy { it.fieldId }
+    val resolved = HashMap<String, Boolean>()
+
+    fun isEmpty(value: FormValue?): Boolean = when (value) {
+        null -> true
+        is FormValue.Text -> value.value.isBlank()
+        is FormValue.Selection -> value.selectedIds.isEmpty()
+        is FormValue.Reference -> value.referenceId.isBlank()
+        else -> false
+    }
+
+    fun asText(value: FormValue?): String? = when (value) {
+        is FormValue.Text -> value.value
+        is FormValue.Integer -> value.value.toString()
+        is FormValue.Decimal -> value.exactValue
+        is FormValue.BooleanValue -> value.value.toString()
+        is FormValue.DateValue -> value.isoDate
+        is FormValue.TimeValue -> value.isoTime
+        is FormValue.DateTimeValue -> value.isoDateTime
+        is FormValue.Selection -> value.selectedIds.joinToString(",")
+        is FormValue.Reference -> value.referenceId
+        is FormValue.DateTimeIntervalValue -> "${value.start}/${value.end}"
+        is FormValue.DurationValue -> "${value.seconds}:${value.nanos}"
+        is FormValue.FrequencyValue -> "${value.intervalCount}:${value.unit.name}"
+        null -> null
+    }
+
+    fun matches(value: FormValue?, rule: FormVisibilityRule): Boolean = when (rule.operator) {
+        FormVisibilityOperator.IS_SET -> !isEmpty(value)
+        FormVisibilityOperator.IS_NOT_SET -> isEmpty(value)
+        FormVisibilityOperator.EQUALS -> !isEmpty(value) && asText(value) == rule.expectedValue
+        FormVisibilityOperator.NOT_EQUALS -> !isEmpty(value) && asText(value) != rule.expectedValue
+        FormVisibilityOperator.CONTAINS -> when (value) {
+            is FormValue.Text -> value.value.contains(rule.expectedValue.orEmpty())
+            is FormValue.Selection -> rule.expectedValue in value.selectedIds
+            else -> false
+        }
+    }
+
+    fun visible(fieldId: String): Boolean {
+        resolved[fieldId]?.let { return it }
+        val field = fieldsById[fieldId] ?: return false
+        val rule = field.visibility ?: run {
+            resolved[fieldId] = true
+            return true
+        }
+        val dependency = fieldsById[rule.dependsOnFieldId] ?: return false
+        val dependencyValue = values[dependency.fieldId]
+        val dependencyIsValid = dependencyValue == null ||
+            FormFieldValueCompatibility.accepts(dependency.type, dependencyValue)
+        val result = visible(dependency.fieldId) && dependencyIsValid &&
+            matches(dependencyValue, rule)
+        resolved[fieldId] = result
+        return result
+    }
+
+    return Collections.unmodifiableSet(
+        fields.asSequence().filter { visible(it.fieldId) }.map { it.fieldId }.toSet()
+    )
+}
+
+/**
+ * Builds the only values map suitable for a submission payload: currently visible
+ * fields only. The caller must validate the form and re-run this projection immediately
+ * before handing the payload to the owning module. Draft/session values are not modified.
+ */
+fun FormDefinition.submissionValues(values: Map<String, FormValue?>): Map<String, FormValue?> {
+    val knownFieldIds = fields.map { it.fieldId }.toSet()
+    require(values.keys.all { it in knownFieldIds }) { "UNKNOWN_VALUE_FIELD_ID" }
+    val visible = visibleFieldIds(values)
+    val projected = LinkedHashMap<String, FormValue?>()
+    fields.forEach { field ->
+        if (field.fieldId in visible && values.containsKey(field.fieldId)) {
+            projected[field.fieldId] = values[field.fieldId]
+        }
+    }
+    return Collections.unmodifiableMap(projected)
+}
+
 sealed interface FormContractValidation {
     data object Valid : FormContractValidation
     data class Invalid(val reasons: List<String>) : FormContractValidation
@@ -311,7 +395,20 @@ object FormDefinitionValidator {
             )
         }
 
-        val definition = input.immutableSnapshot()
+        val immutableInput = input.immutableSnapshot()
+        // Field classification is explicit in the current contract. The form default
+        // acts as a minimum protection floor and is inherited by safer snapshots.
+        val definition = immutableInput.copy(
+            fields = Collections.unmodifiableList(
+                immutableInput.fields.map { field ->
+                    if (field.classification.ordinal < immutableInput.security.defaultClassification.ordinal) {
+                        field.copy(classification = immutableInput.security.defaultClassification)
+                    } else {
+                        field
+                    }
+                }
+            )
+        )
         val errors = linkedSetOf<String>()
         fun validId(value: String) = FORM_STABLE_ID.matches(value)
         fun validText(value: String, max: Int) =
@@ -519,7 +616,7 @@ object FormDefinitionValidator {
                 FormRelationalOperator.REQUIRED_IF_NOT_EQUALS -> {
                     val expected = rule.expectedValue
                     if (expected == null || source == null ||
-                        !accepts(source.type, expected) || isEmptyRuleValue(expected)
+                        !FormFieldValueCompatibility.accepts(source.type, expected) || isEmptyRuleValue(expected)
                     ) {
                         errors += "INVALID_RELATIONAL_EXPECTED_VALUE"
                     } else if (expected is FormValue.Selection &&

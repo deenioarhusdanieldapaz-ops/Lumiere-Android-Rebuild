@@ -25,6 +25,7 @@ import app.lumiere.lifemanager.forms.domain.FormValidationSessionResult
 import app.lumiere.lifemanager.forms.domain.FormValue
 import app.lumiere.lifemanager.forms.domain.FormVisibilityOperator
 import app.lumiere.lifemanager.forms.domain.FormVisibilityRule
+import app.lumiere.lifemanager.forms.domain.submissionValues
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -302,6 +303,48 @@ class FormValidationEngineTest {
             FormValue.Text("Rascunho preservado"),
             visibleValidation.session.values["details"]
         )
+    }
+
+    @Test
+    fun submissionProjectionExcludesHiddenValuesWithoutMutatingDraftValues() {
+        val form = definition(listOf(
+            field("enabled", FormFieldType.TOGGLE),
+            field(
+                "details",
+                type = FormFieldType.LONG_TEXT,
+                visibility = FormVisibilityRule("enabled", FormVisibilityOperator.EQUALS, "true")
+            )
+        ))
+        val draftValues = mapOf(
+            "enabled" to FormValue.BooleanValue(false),
+            "details" to FormValue.Text("Manter no rascunho")
+        )
+
+        val payloadValues = form.submissionValues(draftValues)
+
+        assertEquals(setOf("enabled"), payloadValues.keys)
+        assertEquals(FormValue.BooleanValue(false), payloadValues["enabled"])
+        assertEquals(FormValue.Text("Manter no rascunho"), draftValues["details"])
+    }
+
+    @Test
+    fun hiddenWrongTypeValueDoesNotBlockValidationOrEnterSubmissionProjection() {
+        val form = definition(listOf(
+            field("enabled", FormFieldType.TOGGLE),
+            field(
+                "details",
+                type = FormFieldType.LONG_TEXT,
+                visibility = FormVisibilityRule("enabled", FormVisibilityOperator.EQUALS, "true")
+            )
+        ))
+        val values = mapOf(
+            "enabled" to FormValue.BooleanValue(false),
+            "details" to FormValue.Integer(42)
+        )
+
+        val result = issues(FormValidationEngine.validate(form, values))
+        assertTrue(result.isEmpty())
+        assertEquals(setOf("enabled"), form.submissionValues(values).keys)
     }
 
     @Test

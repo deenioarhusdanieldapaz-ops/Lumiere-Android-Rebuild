@@ -251,12 +251,32 @@ class FormDefinitionContractTest {
     }
 
     @Test
-    fun allowsFieldClassificationToBeMorePublicThanFormDefaultWhenExplicitlyDeclared() {
+    fun validatedSnapshotRaisesFieldClassificationToTheFormMinimum() {
         val field = definition().fields.single().copy(classification = FormPrivacyLevel.L0)
+        val original = definition(listOf(field))
+        val result = FormDefinitionValidator.validateAndSnapshot(original)
+        assertTrue(result is FormDefinitionValidation.Valid)
+        assertEquals(FormPrivacyLevel.L0, original.fields.single().classification)
         assertEquals(
-            FormContractValidation.Valid,
-            FormDefinitionValidator.validate(definition(listOf(field)))
+            FormPrivacyLevel.L2,
+            (result as FormDefinitionValidation.Valid).snapshot.fields.single().classification
         )
+    }
+
+    @Test
+    fun rejectsFormattingMetadataWithInvalidAttributeKeys() {
+        val field = definition().fields.single().copy(
+            formatting = FormFieldFormatting(attributes = mapOf("unsafe key" to "value"))
+        )
+        assertInvalid(definition(listOf(field)), "INVALID_FORMATTING_ATTRIBUTES")
+    }
+
+    @Test
+    fun rejectsOversizedFormattingMetadataBeforeSnapshot() {
+        val field = definition().fields.single().copy(
+            formatting = FormFieldFormatting(attributes = mapOf("mask" to "x".repeat(257)))
+        )
+        assertInvalid(definition(listOf(field)), "FORMATTING_ATTRIBUTE_LIMIT_EXCEEDED")
     }
 
     @Test

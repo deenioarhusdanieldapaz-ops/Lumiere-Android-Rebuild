@@ -23,7 +23,7 @@ import app.lumiere.lifemanager.forms.domain.FormSessionSnapshot
 import app.lumiere.lifemanager.forms.domain.FormSessionStatus
 import app.lumiere.lifemanager.forms.domain.FormSubmissionMode
 import app.lumiere.lifemanager.forms.domain.FormValue
-import app.lumiere.lifemanager.forms.domain.FormVisibilityOperator
+import app.lumiere.lifemanager.forms.domain.visibleFieldIds
 import app.lumiere.lifemanager.forms.ui.components.LumiereAlertMessage
 import app.lumiere.lifemanager.forms.ui.components.LumiereAttachmentField
 import app.lumiere.lifemanager.forms.ui.components.LumiereDateField
@@ -95,9 +95,7 @@ fun LumiereUniversalFormRenderer(
         safeDefinition.sections.sortedBy { it.position }
     }
     val visibleFieldIds = remember(safeDefinition, session.values) {
-        safeDefinition.fields.filter { field ->
-            isFieldVisible(field, safeDefinition.fields.associateBy { it.fieldId }, session.values)
-        }.map { it.fieldId }.toSet()
+        safeDefinition.visibleFieldIds(session.values)
     }
     val editable = session.status == app.lumiere.lifemanager.forms.domain.FormSessionStatus.EDITING ||
         session.status == app.lumiere.lifemanager.forms.domain.FormSessionStatus.VALIDATION_FAILED
@@ -563,51 +561,4 @@ private fun LumiereFormFieldRenderer(
             LumiereInlineMessage(errorMessage, isError = true)
         }
     }
-}
-
-private fun isFieldVisible(
-    field: FormFieldDefinition,
-    fieldsById: Map<String, FormFieldDefinition>,
-    values: Map<String, FormValue?>
-): Boolean {
-    val rule = field.visibility ?: return true
-    val dependency = fieldsById[rule.dependsOnFieldId] ?: return false
-    if (!isFieldVisible(dependency, fieldsById, values)) return false
-    val value = values[dependency.fieldId]
-    val expected = rule.expectedValue
-    return when (rule.operator) {
-        FormVisibilityOperator.IS_SET -> !isEmpty(value)
-        FormVisibilityOperator.IS_NOT_SET -> isEmpty(value)
-        FormVisibilityOperator.EQUALS -> !isEmpty(value) && value.asVisibilityText() == expected
-        FormVisibilityOperator.NOT_EQUALS -> !isEmpty(value) && value.asVisibilityText() != expected
-        FormVisibilityOperator.CONTAINS -> when (value) {
-            is FormValue.Text -> value.value.contains(expected.orEmpty())
-            is FormValue.Selection -> expected in value.selectedIds
-            else -> false
-        }
-    }
-}
-
-private fun isEmpty(value: FormValue?): Boolean = when (value) {
-    null -> true
-    is FormValue.Text -> value.value.isBlank()
-    is FormValue.Selection -> value.selectedIds.isEmpty()
-    is FormValue.Reference -> value.referenceId.isBlank()
-    else -> false
-}
-
-private fun FormValue?.asVisibilityText(): String? = when (this) {
-    is FormValue.Text -> value
-    is FormValue.Integer -> value.toString()
-    is FormValue.Decimal -> exactValue
-    is FormValue.BooleanValue -> value.toString()
-    is FormValue.DateValue -> isoDate
-    is FormValue.TimeValue -> isoTime
-    is FormValue.DateTimeValue -> isoDateTime
-    is FormValue.Selection -> selectedIds.joinToString(",")
-    is FormValue.Reference -> referenceId
-    is FormValue.DateTimeIntervalValue -> "$start/$end"
-    is FormValue.DurationValue -> "$seconds:$nanos"
-    is FormValue.FrequencyValue -> "$intervalCount:${unit.name}"
-    null -> null
 }
