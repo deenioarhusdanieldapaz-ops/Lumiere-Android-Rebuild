@@ -335,8 +335,6 @@ object FormValidationEngine {
         is FormValue.FrequencyValue -> value.intervalCount > 0
         is FormValue.Selection -> value.selectedIds.size <= MAX_VALIDATION_SELECTIONS &&
             value.selectedIds.all(VALIDATION_VALUE_ID::matches) && value.selectedIds.distinct().size == value.selectedIds.size
-        is FormValue.Reference -> VALIDATION_VALUE_ID.matches(value.providerId) &&
-            VALIDATION_VALUE_ID.matches(value.referenceType) && value.referenceId.isNotBlank() &&
-            value.referenceId.length <= 256
+        is FormValue.Reference -> value.referenceId.length <= 256
     }
 }
