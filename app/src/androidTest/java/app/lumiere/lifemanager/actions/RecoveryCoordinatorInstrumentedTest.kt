@@ -43,7 +43,8 @@ class RecoveryCoordinatorInstrumentedTest {
         status: RecoveryStatus = RecoveryStatus.RESERVED,
         nextAttemptAt: Long? = null,
         leaseOwner: String? = null,
-        leaseExpiry: Long? = null
+        leaseExpiry: Long? = null,
+        authorizationStatus: String? = ApprovalStatus.CONSUMED.name
     ): ExecutionAttemptEntity {
         db.actionStateDao().insert(
             ActionStateEntity(
@@ -56,18 +57,20 @@ class RecoveryCoordinatorInstrumentedTest {
             )
         )
 
-        db.actionApprovalDao().insert(
-            ActionApprovalEntity(
-                approvalId = "approval-recovery",
-                actionId = "action-recovery",
-                actionVersion = 1L,
-                dataRevision = 1L,
-                purpose = "RECOVERY",
-                approvedAtEpochMillis = 10L,
-                expiresAtEpochMillis = Long.MAX_VALUE,
-                status = ApprovalStatus.CONSUMED.name
+        if (authorizationStatus != null) {
+            db.actionApprovalDao().insert(
+                ActionApprovalEntity(
+                    approvalId = "approval-recovery",
+                    actionId = "action-recovery",
+                    actionVersion = 1L,
+                    dataRevision = 1L,
+                    purpose = "RECOVERY",
+                    approvedAtEpochMillis = 10L,
+                    expiresAtEpochMillis = Long.MAX_VALUE,
+                    status = authorizationStatus
+                )
             )
-        )
+        }
 
         val attempt = ExecutionAttemptEntity(
             executionId = "execution-recovery",
@@ -132,6 +135,53 @@ class RecoveryCoordinatorInstrumentedTest {
             .getByExecutionId("execution-recovery")
         assertNotNull(record)
         assertEquals("recovered-result", record?.resultPayload)
+    }
+
+    @Test
+    fun missingAuthorizationOriginStopsRecoveryBeforeHandler(): Unit = runBlocking {
+        seedAttempt(authorizationStatus = null)
+
+        val handler = FakeRecoveryHandler(
+            inspection = RecoveryInspection(
+                result = EffectInspection.NOT_APPLIED,
+                errorCode = "EFFECT_NOT_FOUND"
+            )
+        )
+
+        val result = coordinator(handler).recover(
+            "execution-recovery", 100L
+        )
+
+        assertEquals(RecoveryStatus.MANUAL_INTERVENTION, result.status)
+        assertEquals("AUTHORIZATION_ORIGIN_UNKNOWN", result.reasonCode)
+        assertEquals(0, handler.inspectCalls)
+        assertEquals(0, handler.retryCalls)
+        assertEquals(
+            RecoveryStatus.MANUAL_INTERVENTION.name,
+            db.executionAttemptDao()
+                .getByExecutionId("execution-recovery")?.status
+        )
+    }
+
+    @Test
+    fun unknownAuthorizationOriginStopsRecoveryBeforeHandler(): Unit = runBlocking {
+        seedAttempt(authorizationStatus = "PENDING")
+
+        val handler = FakeRecoveryHandler(
+            inspection = RecoveryInspection(
+                result = EffectInspection.NOT_APPLIED,
+                errorCode = "EFFECT_NOT_FOUND"
+            )
+        )
+
+        val result = coordinator(handler).recover(
+            "execution-recovery", 100L
+        )
+
+        assertEquals(RecoveryStatus.MANUAL_INTERVENTION, result.status)
+        assertEquals("AUTHORIZATION_ORIGIN_UNKNOWN", result.reasonCode)
+        assertEquals(0, handler.inspectCalls)
+        assertEquals(0, handler.retryCalls)
     }
 
     @Test
