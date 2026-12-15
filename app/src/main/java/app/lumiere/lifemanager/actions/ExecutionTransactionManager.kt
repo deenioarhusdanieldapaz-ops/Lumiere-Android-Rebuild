@@ -188,9 +188,11 @@ class ExecutionTransactionManager(
             val authorizationReference = database.actionApprovalDao()
                 .get(request.revalidation.approvalId)
                 ?: error("Referência de autorização/aprovação inexistente.")
-            val expectedAuthorizationStatus = if (
-                request.revalidation.mode == SubmissionMode.STRICT
-            ) ApprovalStatus.POLICY_CONSUMED.name else ApprovalStatus.CONSUMED.name
+            val strictPolicyAuthorization =
+                request.revalidation.mode == SubmissionMode.STRICT &&
+                    request.revalidation.authorizationEvidenceId != null
+            val expectedAuthorizationStatus = if (strictPolicyAuthorization)
+                ApprovalStatus.POLICY_CONSUMED.name else ApprovalStatus.CONSUMED.name
             check(authorizationReference.status == expectedAuthorizationStatus) {
                 "A origem da autorização não corresponde ao modo de submissão."
             }
@@ -274,7 +276,10 @@ class ExecutionTransactionManager(
         actionId: String
     ): Boolean {
         val authorizationReference = database.actionApprovalDao().get(previous.approvalId)
-        val expectedStatus = if (request.revalidation.mode == SubmissionMode.STRICT)
+        val strictPolicyAuthorization =
+            request.revalidation.mode == SubmissionMode.STRICT &&
+                request.revalidation.authorizationEvidenceId != null
+        val expectedStatus = if (strictPolicyAuthorization)
             ApprovalStatus.POLICY_CONSUMED.name else ApprovalStatus.CONSUMED.name
         return previous.actionId == actionId &&
             previous.approvalId == request.revalidation.approvalId &&
