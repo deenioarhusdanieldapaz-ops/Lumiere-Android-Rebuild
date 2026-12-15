@@ -18,6 +18,8 @@ import app.lumiere.lifemanager.forms.domain.FormDefinitionValidation
 import app.lumiere.lifemanager.forms.domain.FormDefinitionValidator
 import app.lumiere.lifemanager.forms.domain.FormFieldDefinition
 import app.lumiere.lifemanager.forms.domain.FormFieldType
+import app.lumiere.lifemanager.forms.domain.FormFrequencyUnit
+import app.lumiere.lifemanager.forms.domain.FormOption
 import app.lumiere.lifemanager.forms.domain.FormPrivacyLevel
 import app.lumiere.lifemanager.forms.domain.FormSessionSnapshot
 import app.lumiere.lifemanager.forms.domain.FormSessionStatus
@@ -27,6 +29,10 @@ import app.lumiere.lifemanager.forms.domain.visibleFieldIds
 import app.lumiere.lifemanager.forms.ui.components.LumiereAlertMessage
 import app.lumiere.lifemanager.forms.ui.components.LumiereAttachmentField
 import app.lumiere.lifemanager.forms.ui.components.LumiereDateField
+import app.lumiere.lifemanager.forms.ui.components.LumiereDateTimeField
+import app.lumiere.lifemanager.forms.ui.components.LumiereDateTimeIntervalField
+import app.lumiere.lifemanager.forms.ui.components.LumiereToggleField
+import app.lumiere.lifemanager.forms.ui.components.LumiereCheckboxField
 import app.lumiere.lifemanager.forms.ui.components.LumiereEmptyState
 import app.lumiere.lifemanager.forms.ui.components.LumiereErrorState
 import app.lumiere.lifemanager.forms.ui.components.LumiereInlineMessage
@@ -393,8 +399,6 @@ private fun LumiereFormFieldRenderer(
         when (field.type) {
             FormFieldType.SHORT_TEXT,
             FormFieldType.LONG_TEXT,
-            FormFieldType.FORMATTED_TEXT,
-            FormFieldType.SEARCH,
             FormFieldType.NOTE -> {
                 LumiereTextField(
                     label = field.label,
@@ -403,7 +407,7 @@ private fun LumiereFormFieldRenderer(
                     supportingText = field.description,
                     errorMessage = errorMessage,
                     required = field.required,
-                    singleLine = field.type != FormFieldType.LONG_TEXT,
+                    singleLine = field.type == FormFieldType.SHORT_TEXT,
                     enabled = enabled
                 )
             }
@@ -442,9 +446,39 @@ private fun LumiereFormFieldRenderer(
                         onValueChange(next)
                     },
                     allowDecimal = decimal,
-                    supportingText = field.description,
+                    supportingText = listOfNotNull(
+                        field.description,
+                        when (field.type) {
+                            FormFieldType.CURRENCY, FormFieldType.FINANCIAL -> "Moeda: ${field.semantics.currencyCode}"
+                            FormFieldType.QUANTITY -> "Unidade: ${field.semantics.unitId}"
+                            FormFieldType.PERCENTAGE -> "Percentagem de 0 a 100"
+                            FormFieldType.ORDER -> "Posição de apresentação (inteiro não negativo)"
+                            else -> null
+                        }
+                    ).joinToString(" · ").ifBlank { null },
                     errorMessage = errorMessage,
                     required = field.required,
+                    enabled = enabled
+                )
+            }
+
+            FormFieldType.TOGGLE -> {
+                LumiereToggleField(
+                    label = field.label,
+                    value = (value as? FormValue.BooleanValue)?.value,
+                    onValueChange = { onValueChange(FormValue.BooleanValue(it)) },
+                    supportingText = field.description,
+                    errorMessage = errorMessage,
+                    enabled = enabled
+                )
+            }
+
+            FormFieldType.CHECKBOX -> {
+                LumiereCheckboxField(
+                    label = field.label,
+                    value = (value as? FormValue.BooleanValue)?.value,
+                    onValueChange = { onValueChange(FormValue.BooleanValue(it)) },
+                    errorMessage = errorMessage,
                     enabled = enabled
                 )
             }
@@ -471,6 +505,82 @@ private fun LumiereFormFieldRenderer(
                 )
             }
 
+            FormFieldType.DATE_TIME -> {
+                LumiereDateTimeField(
+                    label = field.label,
+                    value = (value as? FormValue.DateTimeValue)?.isoDateTime.orEmpty(),
+                    onValueChange = {
+                        onValueChange(if (it.isBlank()) null else FormValue.DateTimeValue(it))
+                    },
+                    errorMessage = errorMessage,
+                    enabled = enabled
+                )
+            }
+
+            FormFieldType.DATE_TIME_INTERVAL -> {
+                val interval = value as? FormValue.DateTimeIntervalValue
+                LumiereDateTimeIntervalField(
+                    label = field.label,
+                    start = interval?.start.orEmpty(),
+                    end = interval?.end.orEmpty(),
+                    onIntervalChange = { start, end ->
+                        onValueChange(
+                            if (start.isBlank() && end.isBlank()) null
+                            else FormValue.DateTimeIntervalValue(start, end)
+                        )
+                    },
+                    errorMessage = errorMessage,
+                    enabled = enabled
+                )
+            }
+
+            FormFieldType.DURATION -> {
+                val seconds = (value as? FormValue.DurationValue)?.seconds?.toString().orEmpty()
+                LumiereNumberField(
+                    label = "${field.label} (segundos)",
+                    value = seconds,
+                    onValueChange = { raw ->
+                        onValueChange(if (raw.isBlank()) null else raw.toLongOrNull()?.let {
+                            FormValue.DurationValue(it)
+                        } ?: FormValue.Text(raw))
+                    },
+                    supportingText = field.description ?: "Duração não negativa em segundos.",
+                    errorMessage = errorMessage,
+                    required = field.required,
+                    enabled = enabled
+                )
+            }
+
+            FormFieldType.FREQUENCY -> {
+                val frequency = value as? FormValue.FrequencyValue
+                LumiereNumberField(
+                    label = "${field.label} (intervalo)",
+                    value = frequency?.intervalCount?.toString().orEmpty(),
+                    onValueChange = { raw ->
+                        val count = raw.toIntOrNull()
+                        onValueChange(if (raw.isBlank()) null else if (count != null && count > 0) {
+                            FormValue.FrequencyValue(count, frequency?.unit ?: FormFrequencyUnit.DAY)
+                        } else FormValue.Text(raw))
+                    },
+                    supportingText = field.description ?: "Intervalo positivo e unidade temporal.",
+                    errorMessage = errorMessage,
+                    required = field.required,
+                    enabled = enabled
+                )
+                LumiereSingleSelectionField(
+                    label = "Unidade do intervalo",
+                    options = FormFrequencyUnit.values().map {
+                        FormOption(it.name, it.name.lowercase().replaceFirstChar { char -> char.uppercase() })
+                    },
+                    selectedId = frequency?.unit?.name,
+                    onSelectionChange = { selected ->
+                        val unit = runCatching { FormFrequencyUnit.valueOf(selected) }.getOrNull()
+                        if (unit != null) onValueChange(FormValue.FrequencyValue(frequency?.intervalCount ?: 1, unit))
+                    },
+                    enabled = enabled
+                )
+            }
+
             FormFieldType.SINGLE_SELECTION,
             FormFieldType.EXCLUSIVE_OPTIONS,
             FormFieldType.PRIORITY,
@@ -488,9 +598,7 @@ private fun LumiereFormFieldRenderer(
                 if (errorMessage != null) LumiereInlineMessage(errorMessage, isError = true)
             }
 
-            FormFieldType.MULTI_SELECTION,
-            FormFieldType.SEARCHABLE_LIST,
-            FormFieldType.TAGS -> {
+            FormFieldType.MULTI_SELECTION -> {
                 LumiereMultiSelectionField(
                     label = field.label,
                     options = field.formatting.options,
@@ -501,9 +609,7 @@ private fun LumiereFormFieldRenderer(
                 if (errorMessage != null) LumiereInlineMessage(errorMessage, isError = true)
             }
 
-            FormFieldType.ATTACHMENT,
-            FormFieldType.IMAGE,
-            FormFieldType.DOCUMENT -> {
+            FormFieldType.ATTACHMENT -> {
                 val attachment = value as? FormValue.Reference
                 LumiereAttachmentField(
                     label = field.label,
@@ -513,6 +619,26 @@ private fun LumiereFormFieldRenderer(
                     enabled = enabled
                 )
                 if (errorMessage != null) LumiereInlineMessage(errorMessage, isError = true)
+            }
+
+            FormFieldType.FORMATTED_TEXT,
+            FormFieldType.SEARCH,
+            FormFieldType.IMAGE,
+            FormFieldType.DOCUMENT,
+            FormFieldType.SEARCHABLE_LIST,
+            FormFieldType.TAGS,
+            FormFieldType.LOCATION,
+            FormFieldType.CONTACT,
+            FormFieldType.RELATION,
+            FormFieldType.REFERENCE,
+            FormFieldType.PERSONAL_DOCUMENT,
+            FormFieldType.CREDENTIAL,
+            FormFieldType.PRIVATE_INFORMATION,
+            FormFieldType.CRITICAL_INFORMATION -> {
+                LumiereAlertMessage(
+                    title = field.label,
+                    message = "Este tipo requer um componente ou fornecedor autorizado ainda não integrado."
+                )
             }
 
             else -> {

@@ -65,6 +65,18 @@ object FormValidationEngine {
             } else if (value != null && !FormFieldValueCompatibility.accepts(field.type, value)) {
                 issues += FormSessionIssue(id, "VALUE_TYPE_MISMATCH")
                 invalidValueFields += id
+            } else if (value is FormValue.Integer && field.type == FormFieldType.ORDER && value.value < 0) {
+                issues += FormSessionIssue(id, "ORDER_MUST_BE_NON_NEGATIVE")
+                invalidValueFields += id
+            } else if (value is FormValue.Decimal && field.type == FormFieldType.PERCENTAGE &&
+                (BigDecimal(value.exactValue) < BigDecimal.ZERO ||
+                    BigDecimal(value.exactValue) > BigDecimal("100"))
+            ) {
+                issues += FormSessionIssue(id, "PERCENTAGE_OUT_OF_RANGE")
+                invalidValueFields += id
+            } else if (value is FormValue.Decimal && decimalScaleExceeded(field, value)) {
+                issues += FormSessionIssue(id, "DECIMAL_SCALE_EXCEEDED")
+                invalidValueFields += id
             } else if (value is FormValue.Selection &&
                 field.type != FormFieldType.TAGS &&
                 value.selectedIds.any { selected -> field.formatting.options.none { it.optionId == selected } }
@@ -186,6 +198,19 @@ object FormValidationEngine {
                 }
             }
         }
+    }
+
+    private fun decimalScaleExceeded(field: FormFieldDefinition, value: FormValue.Decimal): Boolean {
+        val declaredScale = field.semantics.decimalScale
+        val scaleLimit = declaredScale ?: when (field.type) {
+            FormFieldType.CURRENCY, FormFieldType.FINANCIAL -> {
+                val code = field.semantics.currencyCode ?: return false
+                runCatching { java.util.Currency.getInstance(code).defaultFractionDigits }
+                    .getOrNull()?.takeIf { it >= 0 }
+            }
+            else -> null
+        }
+        return scaleLimit != null && BigDecimal(value.exactValue).scale().coerceAtLeast(0) > scaleLimit
     }
 
     private fun fieldRuleIssue(rule: FormValidationRule, value: FormValue?): String? {

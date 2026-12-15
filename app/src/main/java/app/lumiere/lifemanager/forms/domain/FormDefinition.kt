@@ -125,6 +125,14 @@ data class FormFieldFormatting(
     val attributes: Map<String, String> = emptyMap()
 )
 
+/** Explicit machine-readable semantics; currency and units are never inferred from locale. */
+data class FormFieldSemantics(
+    val currencyCode: String? = null,
+    val unitId: String? = null,
+    /** Maximum fractional digits; null uses ISO-4217 currency precision where applicable. */
+    val decimalScale: Int? = null
+)
+
 enum class FormUpdateBehavior { ON_CHANGE, ON_BLUR, ON_SUBMIT, MANUAL }
 
 data class FormPermissionRequirement(
@@ -152,7 +160,8 @@ data class FormFieldDefinition(
     val visibility: FormVisibilityRule? = null,
     val permissions: List<FormPermissionRequirement> = emptyList(),
     val formatting: FormFieldFormatting = FormFieldFormatting(),
-    val updateBehavior: FormUpdateBehavior = FormUpdateBehavior.ON_SUBMIT
+    val updateBehavior: FormUpdateBehavior = FormUpdateBehavior.ON_SUBMIT,
+    val semantics: FormFieldSemantics = FormFieldSemantics()
 )
 
 data class FormSecurityPolicy(
@@ -401,11 +410,18 @@ object FormDefinitionValidator {
         val definition = immutableInput.copy(
             fields = Collections.unmodifiableList(
                 immutableInput.fields.map { field ->
-                    if (field.classification.ordinal < immutableInput.security.defaultClassification.ordinal) {
-                        field.copy(classification = immutableInput.security.defaultClassification)
-                    } else {
-                        field
+                    val typeMinimum = when (field.type) {
+                        FormFieldType.PERSONAL_DOCUMENT,
+                        FormFieldType.PRIVATE_INFORMATION -> FormPrivacyLevel.L2
+                        FormFieldType.CREDENTIAL,
+                        FormFieldType.CRITICAL_INFORMATION -> FormPrivacyLevel.L3
+                        else -> FormPrivacyLevel.L0
                     }
+                    val minimum = if (typeMinimum.ordinal > immutableInput.security.defaultClassification.ordinal) {
+                        typeMinimum
+                    } else immutableInput.security.defaultClassification
+                    if (field.classification.ordinal < minimum.ordinal) field.copy(classification = minimum)
+                    else field
                 }
             )
         )
@@ -470,6 +486,31 @@ object FormDefinitionValidator {
                     !validId(key) || value.isBlank() || value.codePointCount(0, value.length) > 256
                 }
             ) errors += "INVALID_FORMATTING_ATTRIBUTES"
+
+            val semantics = field.semantics
+            val validScale = semantics.decimalScale == null || semantics.decimalScale in 0..12
+            val validCurrency = semantics.currencyCode?.let { code ->
+                code.matches(Regex("[A-Z]{3}")) &&
+                    runCatching { java.util.Currency.getInstance(code).currencyCode == code }.getOrDefault(false)
+            } == true
+            when (field.type) {
+                FormFieldType.CURRENCY, FormFieldType.FINANCIAL -> {
+                    if (!validCurrency || semantics.unitId != null || !validScale) errors += "INVALID_CURRENCY_SEMANTICS"
+                }
+                FormFieldType.QUANTITY -> {
+                    if (semantics.currencyCode != null || !validId(semantics.unitId.orEmpty()) ||
+                        semantics.decimalScale == null || !validScale
+                    ) errors += "INVALID_QUANTITY_SEMANTICS"
+                }
+                FormFieldType.DECIMAL -> {
+                    if (semantics.currencyCode != null || semantics.unitId != null || !validScale) {
+                        errors += "INVALID_DECIMAL_SEMANTICS"
+                    }
+                }
+                else -> if (semantics.currencyCode != null || semantics.unitId != null ||
+                    semantics.decimalScale != null
+                ) errors += "UNEXPECTED_FIELD_SEMANTICS"
+            }
             if (field.initialValue != null && !FormFieldValueCompatibility.accepts(field.type, field.initialValue)) {
                 errors += "INITIAL_VALUE_TYPE_MISMATCH"
             }

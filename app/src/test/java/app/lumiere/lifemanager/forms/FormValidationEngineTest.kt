@@ -3,6 +3,7 @@ package app.lumiere.lifemanager.forms
 import app.lumiere.lifemanager.forms.domain.FormDefinition
 import app.lumiere.lifemanager.forms.domain.FormFieldDefinition
 import app.lumiere.lifemanager.forms.domain.FormFieldFormatting
+import app.lumiere.lifemanager.forms.domain.FormFieldSemantics
 import app.lumiere.lifemanager.forms.domain.FormOption
 import app.lumiere.lifemanager.forms.domain.FormFieldType
 import app.lumiere.lifemanager.forms.domain.FormModePolicy
@@ -47,7 +48,12 @@ class FormValidationEngineTest {
         classification = classification,
         required = required,
         validationRules = rules,
-        visibility = visibility
+        visibility = visibility,
+        semantics = when (type) {
+            FormFieldType.CURRENCY, FormFieldType.FINANCIAL -> FormFieldSemantics(currencyCode = "MZN")
+            FormFieldType.QUANTITY -> FormFieldSemantics(unitId = "unit", decimalScale = 3)
+            else -> FormFieldSemantics()
+        }
     )
 
     private fun definition(
@@ -144,11 +150,40 @@ class FormValidationEngineTest {
     }
 
     @Test
+    fun percentageMustRemainWithinZeroAndOneHundred() {
+        val result = issues(FormValidationEngine.validate(
+            definition(listOf(field("ratio", FormFieldType.PERCENTAGE))),
+            mapOf("ratio" to FormValue.Decimal("100.01"))
+        ))
+        assertEquals("PERCENTAGE_OUT_OF_RANGE", result.single().code)
+    }
+
+    @Test
+    fun currencyRejectsFractionalDigitsBeyondDeclaredPrecision() {
+        val currency = field("amount", FormFieldType.CURRENCY).copy(
+            semantics = FormFieldSemantics(currencyCode = "MZN", decimalScale = 2)
+        )
+        val result = issues(FormValidationEngine.validate(
+            definition(listOf(currency)), mapOf("amount" to FormValue.Decimal("10.123"))
+        ))
+        assertEquals("DECIMAL_SCALE_EXCEEDED", result.single().code)
+    }
+
+    @Test
+    fun orderMustBeANonNegativePresentationPosition() {
+        val result = issues(FormValidationEngine.validate(
+            definition(listOf(field("position", FormFieldType.ORDER))),
+            mapOf("position" to FormValue.Integer(-1))
+        ))
+        assertEquals("ORDER_MUST_BE_NON_NEGATIVE", result.single().code)
+    }
+
+    @Test
     fun validatesExactDecimalBoundsWithoutFloatingPointRounding() {
         val form = definition(listOf(
             field(
                 "amount",
-                type = FormFieldType.CURRENCY,
+                type = FormFieldType.DECIMAL,
                 rules = listOf(FormValidationRule(
                     "amount.min", FormValidationCode.MIN_VALUE,
                     parameters = mapOf("value" to "1.0000000000000000002")

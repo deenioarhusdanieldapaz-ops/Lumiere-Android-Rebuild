@@ -16,6 +16,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TriStateCheckbox
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
@@ -40,6 +43,7 @@ import app.lumiere.lifemanager.ui.theme.LumiereSpacing
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
@@ -105,6 +109,142 @@ fun LumiereNumberField(
             else androidx.compose.ui.text.input.KeyboardType.Number
         )
     )
+}
+
+@Composable
+fun LumiereToggleField(
+    label: String,
+    value: Boolean?,
+    onValueChange: (Boolean) -> Unit,
+    supportingText: String? = null,
+    errorMessage: String? = null,
+    enabled: Boolean = true
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(LumiereSpacing.sm)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.titleSmall)
+            Text(
+                errorMessage ?: supportingText ?: if (value == null) "Sem resposta" else if (value) "Ativo" else "Inativo",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        Switch(checked = value == true, onCheckedChange = onValueChange, enabled = enabled)
+    }
+}
+
+/** Tri-state checkbox preserves unanswered as distinct from false. */
+@Composable
+fun LumiereCheckboxField(
+    label: String,
+    value: Boolean?,
+    onValueChange: (Boolean) -> Unit,
+    errorMessage: String? = null,
+    enabled: Boolean = true
+) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        TriStateCheckbox(
+            state = when (value) {
+                null -> ToggleableState.Indeterminate
+                true -> ToggleableState.On
+                false -> ToggleableState.Off
+            },
+            onClick = { onValueChange(value != true) },
+            enabled = enabled
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            if (errorMessage != null) {
+                Text(errorMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            } else if (value == null) {
+                Text("Sem resposta", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+/** Offset-aware input; no timezone or UTC offset is invented. */
+@Composable
+fun LumiereDateTimeField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    errorMessage: String? = null,
+    enabled: Boolean = true
+) {
+    var draft by rememberSaveable(value) { mutableStateOf(value) }
+    val valid = draft.isBlank() || runCatching { OffsetDateTime.parse(draft) }.isSuccess
+    OutlinedTextField(
+        value = draft,
+        onValueChange = { candidate ->
+            draft = candidate
+            if (candidate.isBlank()) onValueChange("")
+            else if (runCatching { OffsetDateTime.parse(candidate) }.isSuccess) onValueChange(candidate)
+        },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(label) },
+        placeholder = { Text("AAAA-MM-DDTHH:mm:ss+02:00") },
+        supportingText = {
+            Text(errorMessage ?: if (valid) "Inclua explicitamente o desvio UTC, por exemplo +02:00."
+            else "Formato inválido. Use data, hora e desvio UTC.")
+        },
+        isError = errorMessage != null || !valid,
+        singleLine = true,
+        enabled = enabled
+    )
+}
+
+/** Both interval endpoints remain explicit offset-aware date-times. */
+@Composable
+fun LumiereDateTimeIntervalField(
+    label: String,
+    start: String,
+    end: String,
+    onIntervalChange: (String, String) -> Unit,
+    errorMessage: String? = null,
+    enabled: Boolean = true
+) {
+    var startDraft by rememberSaveable(start, end) { mutableStateOf(start) }
+    var endDraft by rememberSaveable(start, end) { mutableStateOf(end) }
+    fun emitIfValid(candidateStart: String, candidateEnd: String) {
+        if (candidateStart.isBlank() && candidateEnd.isBlank()) {
+            onIntervalChange("", "")
+            return
+        }
+        val parsedStart = runCatching { OffsetDateTime.parse(candidateStart) }.getOrNull()
+        val parsedEnd = runCatching { OffsetDateTime.parse(candidateEnd) }.getOrNull()
+        if (parsedStart != null && parsedEnd != null && parsedStart.isBefore(parsedEnd)) {
+            onIntervalChange(candidateStart, candidateEnd)
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(LumiereSpacing.xs)) {
+        Text(label, style = MaterialTheme.typography.titleSmall)
+        OutlinedTextField(
+            value = startDraft,
+            onValueChange = { startDraft = it; emitIfValid(it, endDraft) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Início") },
+            placeholder = { Text("AAAA-MM-DDTHH:mm:ss+02:00") },
+            isError = errorMessage != null,
+            supportingText = { if (errorMessage != null) Text(errorMessage) },
+            singleLine = true,
+            enabled = enabled
+        )
+        OutlinedTextField(
+            value = endDraft,
+            onValueChange = { endDraft = it; emitIfValid(startDraft, it) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Fim") },
+            placeholder = { Text("AAAA-MM-DDTHH:mm:ss+02:00") },
+            isError = errorMessage != null,
+            supportingText = { if (errorMessage != null) Text(errorMessage) },
+            singleLine = true,
+            enabled = enabled
+        )
+    }
 }
 
 /** Opens a visual Material calendar and returns the selected date as ISO-8601 (yyyy-MM-dd). */

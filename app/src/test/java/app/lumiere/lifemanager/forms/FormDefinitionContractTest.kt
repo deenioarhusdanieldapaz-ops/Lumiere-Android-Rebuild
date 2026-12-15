@@ -6,6 +6,7 @@ import app.lumiere.lifemanager.forms.domain.FormDefinitionValidator
 import app.lumiere.lifemanager.forms.domain.FormDefinitionValidation
 import app.lumiere.lifemanager.forms.domain.FormFieldDefinition
 import app.lumiere.lifemanager.forms.domain.FormFieldFormatting
+import app.lumiere.lifemanager.forms.domain.FormFieldSemantics
 import app.lumiere.lifemanager.forms.domain.FormOption
 import app.lumiere.lifemanager.forms.domain.FormValidationCode
 import app.lumiere.lifemanager.forms.domain.FormValidationRule
@@ -36,7 +37,7 @@ class FormDefinitionContractTest {
             FormFieldDefinition(
                 fieldId = "amount",
                 sectionId = "main",
-                type = FormFieldType.CURRENCY,
+                type = FormFieldType.DECIMAL,
                 label = "Valor",
                 classification = FormPrivacyLevel.L2,
                 initialValue = FormValue.Decimal("12345678901234567890.123456789")
@@ -208,6 +209,35 @@ class FormDefinitionContractTest {
             visibility = FormVisibilityRule("first", FormVisibilityOperator.IS_SET)
         )
         assertInvalid(definition(listOf(first, second)), "VISIBILITY_DEPENDENCY_CYCLE")
+    }
+
+    @Test
+    fun currencyRequiresAnExplicitValidIsoCurrencyCode() {
+        val base = definition().fields.single()
+        val missing = base.copy(type = FormFieldType.CURRENCY, semantics = FormFieldSemantics())
+        assertInvalid(definition(listOf(missing)), "INVALID_CURRENCY_SEMANTICS")
+        val valid = missing.copy(semantics = FormFieldSemantics(currencyCode = "MZN"))
+        assertEquals(FormContractValidation.Valid, FormDefinitionValidator.validate(definition(listOf(valid))))
+    }
+
+    @Test
+    fun quantityRequiresStableUnitAndDeclaredPrecision() {
+        val base = definition().fields.single()
+        val missing = base.copy(type = FormFieldType.QUANTITY, semantics = FormFieldSemantics())
+        assertInvalid(definition(listOf(missing)), "INVALID_QUANTITY_SEMANTICS")
+        val valid = missing.copy(semantics = FormFieldSemantics(unitId = "kilogram", decimalScale = 3))
+        assertEquals(FormContractValidation.Valid, FormDefinitionValidator.validate(definition(listOf(valid))))
+    }
+
+    @Test
+    fun intrinsicallySensitiveTypesRaiseTheirMinimumClassification() {
+        val base = definition().fields.single()
+        val credential = base.copy(type = FormFieldType.CREDENTIAL, classification = FormPrivacyLevel.L0, initialValue = null)
+        val result = FormDefinitionValidator.validateAndSnapshot(
+            definition(listOf(credential)).copy(security = FormSecurityPolicy(defaultClassification = FormPrivacyLevel.L0))
+        )
+        assertTrue(result is FormDefinitionValidation.Valid)
+        assertEquals(FormPrivacyLevel.L3, (result as FormDefinitionValidation.Valid).snapshot.fields.single().classification)
     }
 
     @Test
