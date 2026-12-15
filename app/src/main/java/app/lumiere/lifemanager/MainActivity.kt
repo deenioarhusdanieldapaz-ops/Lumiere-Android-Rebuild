@@ -26,10 +26,13 @@ import app.lumiere.lifemanager.security.BiometricKeyInvalidatedException
 import app.lumiere.lifemanager.ui.theme.LumiereTheme
 import app.lumiere.lifemanager.security.BiometricKeyManagement
 import app.lumiere.lifemanager.security.BiometricKeyUnavailableException
+import app.lumiere.lifemanager.forms.ui.LumiereUniversalFormPreviewScreen
 import java.security.SecureRandom
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
+    private val showUniversalFormPreview = mutableStateOf(false)
 
     private val biometricStatus = mutableStateOf(
         "A proteção biométrica ainda não foi testada."
@@ -80,6 +83,11 @@ class MainActivity : ComponentActivity() {
 
             LumiereTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
+                    if (showUniversalFormPreview.value) {
+                        LumiereUniversalFormPreviewScreen(
+                            onBack = { showUniversalFormPreview.value = false }
+                        )
+                    } else {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -88,6 +96,13 @@ class MainActivity : ComponentActivity() {
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text("Lumière Life Manager")
+
+                        Button(
+                            onClick = { showUniversalFormPreview.value = true },
+                            modifier = Modifier.padding(top = 24.dp)
+                        ) {
+                            Text("Pré-visualizar Formulário Universal")
+                        }
 
                         Button(
                             onClick = ::startBiometricCheck,
@@ -134,6 +149,7 @@ class MainActivity : ComponentActivity() {
                             text = backupStatus.value,
                             modifier = Modifier.padding(top = 16.dp)
                         )
+                    }
                     }
                 }
             }
