@@ -245,9 +245,11 @@ object FormValidationEngine {
         val excludedFieldIds = accessStates
             .filterValues { it != FormFieldAccessState.GRANTED }
             .keys
+        // Do not let inaccessible values influence visibility, parsing, or validation.
+        val validationValues = values.filterKeys { it !in excludedFieldIds }
         val validation = validateInternal(
             definition,
-            values,
+            validationValues,
             sectionId,
             includeRelationalRules = false,
             excludedFieldIds = excludedFieldIds
@@ -256,16 +258,16 @@ object FormValidationEngine {
             is FormValidationResult.Rejected ->
                 FormIndividualValidationResult.Rejected(validation.reasons)
             is FormValidationResult.Completed -> {
-                val visible = definition.visibleFieldIds(values)
+                val visible = definition.visibleFieldIds(validationValues)
                 val issuesByField = validation.issues.filter { it.fieldId != null }.groupBy { it.fieldId!! }
                 val results = definition.fields.asSequence()
                     .filter { sectionId == null || it.sectionId == sectionId }
                     .map { field ->
                         val externallyUnavailable = accessStates[field.fieldId] == FormFieldAccessState.DENIED ||
                             accessStates[field.fieldId] == FormFieldAccessState.UNAVAILABLE
-                        val attachmentIssue = attachmentIssue(
+                        val attachmentIssue = if (externallyUnavailable) null else attachmentIssue(
                             field,
-                            values[field.fieldId],
+                            validationValues[field.fieldId],
                             attachmentPolicies[field.fieldId],
                             attachmentEvidence[field.fieldId]
                         )
@@ -276,11 +278,11 @@ object FormValidationEngine {
                             else -> issuesByField[field.fieldId].orEmpty()
                         }
                         val state = when {
-                            field.fieldId !in visible -> FormFieldValidationState.NOT_APPLICABLE
                             accessStates[field.fieldId] == FormFieldAccessState.DENIED ->
                                 FormFieldValidationState.ACCESS_DENIED
                             accessStates[field.fieldId] == FormFieldAccessState.UNAVAILABLE ->
                                 FormFieldValidationState.UNAVAILABLE
+                            field.fieldId !in visible -> FormFieldValidationState.NOT_APPLICABLE
                             attachmentIssue == "ATTACHMENT_VALIDATION_UNAVAILABLE" ->
                                 FormFieldValidationState.UNAVAILABLE
                             fieldIssues.any { it.code == "VALIDATION_UNAVAILABLE" } ->
@@ -394,21 +396,32 @@ object FormValidationEngine {
         }
     }
 
-    private fun individualValueIssueCode(type: FormFieldType, value: FormValue): String {
-        if (value !is FormValue.Text) return "VALUE_TYPE_MISMATCH"
-        return when (type) {
+    private fun individualValueIssueCode(type: FormFieldType, value: FormValue): String =
+        when (type) {
             FormFieldType.INTEGER, FormFieldType.ORDER,
             FormFieldType.DECIMAL, FormFieldType.CURRENCY, FormFieldType.FINANCIAL,
-            FormFieldType.PERCENTAGE, FormFieldType.QUANTITY -> "INVALID_FORMAT"
-            FormFieldType.DATE -> "INVALID_DATE"
-            FormFieldType.TIME -> "INVALID_TIME"
-            FormFieldType.DATE_TIME -> "INVALID_DATE_TIME"
-            FormFieldType.DATE_TIME_INTERVAL -> "INVALID_INTERVAL"
-            FormFieldType.DURATION -> "INVALID_DURATION"
-            FormFieldType.FREQUENCY -> "INVALID_FREQUENCY"
+            FormFieldType.PERCENTAGE, FormFieldType.QUANTITY ->
+                if (value is FormValue.Text) "INVALID_FORMAT" else "VALUE_TYPE_MISMATCH"
+            FormFieldType.DATE ->
+                if (value is FormValue.Text || value is FormValue.DateValue) "INVALID_DATE"
+                else "VALUE_TYPE_MISMATCH"
+            FormFieldType.TIME ->
+                if (value is FormValue.Text || value is FormValue.TimeValue) "INVALID_TIME"
+                else "VALUE_TYPE_MISMATCH"
+            FormFieldType.DATE_TIME ->
+                if (value is FormValue.Text || value is FormValue.DateTimeValue) "INVALID_DATE_TIME"
+                else "VALUE_TYPE_MISMATCH"
+            FormFieldType.DATE_TIME_INTERVAL ->
+                if (value is FormValue.Text || value is FormValue.DateTimeIntervalValue) "INVALID_INTERVAL"
+                else "VALUE_TYPE_MISMATCH"
+            FormFieldType.DURATION ->
+                if (value is FormValue.Text || value is FormValue.DurationValue) "INVALID_DURATION"
+                else "VALUE_TYPE_MISMATCH"
+            FormFieldType.FREQUENCY ->
+                if (value is FormValue.Text || value is FormValue.FrequencyValue) "INVALID_FREQUENCY"
+                else "VALUE_TYPE_MISMATCH"
             else -> "VALUE_TYPE_MISMATCH"
         }
-    }
 
     private fun decimalScaleExceeded(field: FormFieldDefinition, value: FormValue.Decimal): Boolean {
         val declaredScale = field.semantics.decimalScale
