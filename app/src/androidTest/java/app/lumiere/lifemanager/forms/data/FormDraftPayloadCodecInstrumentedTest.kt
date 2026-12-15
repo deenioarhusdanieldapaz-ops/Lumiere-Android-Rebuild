@@ -47,6 +47,7 @@ class FormDraftPayloadCodecInstrumentedTest {
                 "document" to FormValue.Reference("document_store", "doc-17", "document"),
                 "search_result" to FormValue.Reference("contacts", "contact-9", "contact"),
                 "toggle_false" to FormValue.BooleanValue(false),
+                "empty_text" to FormValue.Text(""),
                 "unanswered" to null,
                 "formatted" to FormValue.Text("**negrito** <script>literal</script>")
             )

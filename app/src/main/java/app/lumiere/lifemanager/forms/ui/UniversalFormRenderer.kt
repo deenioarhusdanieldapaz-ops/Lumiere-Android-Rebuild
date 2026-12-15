@@ -430,7 +430,7 @@ private fun LumiereFormFieldRenderer(
                 LumiereTextField(
                     label = field.label,
                     value = (value as? FormValue.Text)?.value.orEmpty(),
-                    onValueChange = { onValueChange(if (it.isEmpty()) null else FormValue.Text(it)) },
+                    onValueChange = { onValueChange(FormValue.Text(it)) },
                     supportingText = field.description ?: if (field.type == FormFieldType.FORMATTED_TEXT) {
                         "Texto simples controlado; HTML e scripts não são aceites."
                     } else null,
@@ -445,7 +445,7 @@ private fun LumiereFormFieldRenderer(
                 LumiereFormattedTextField(
                     label = field.label,
                     value = (value as? FormValue.Text)?.value.orEmpty(),
-                    onValueChange = { onValueChange(if (it.isEmpty()) null else FormValue.Text(it)) },
+                    onValueChange = { onValueChange(FormValue.Text(it)) },
                     supportingText = field.description,
                     errorMessage = errorMessage,
                     required = field.required,
