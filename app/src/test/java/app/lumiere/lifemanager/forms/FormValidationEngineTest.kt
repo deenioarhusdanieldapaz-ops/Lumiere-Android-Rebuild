@@ -229,6 +229,37 @@ class FormValidationEngineTest {
     }
 
     @Test
+    fun falseAndZeroArePresentValuesForRequiredFields() {
+        val form = definition(listOf(
+            field("enabled", FormFieldType.TOGGLE, required = true),
+            field("position", FormFieldType.INTEGER, required = true)
+        ))
+        val values = mapOf(
+            "enabled" to FormValue.BooleanValue(false),
+            "position" to FormValue.Integer(0)
+        )
+        assertTrue(issues(FormValidationEngine.validate(form, values)).isEmpty())
+        assertEquals(FormValue.BooleanValue(false), values["enabled"])
+        assertEquals(FormValue.Integer(0), values["position"])
+    }
+
+    @Test
+    fun validationDoesNotMutateOriginalValuesAfterAFieldFails() {
+        val form = definition(listOf(
+            field("code", rules = listOf(
+                FormValidationRule(
+                    "code.min", FormValidationCode.MIN_LENGTH,
+                    parameters = mapOf("value" to "4")
+                )
+            ))
+        ))
+        val original = FormValue.Text(" x ")
+        val values = mapOf("code" to original)
+        assertEquals("MIN_LENGTH", issues(FormValidationEngine.validate(form, values)).single().code)
+        assertEquals(original, values["code"])
+    }
+
+    @Test
     fun validatesPatternAndMaximumTextLength() {
         val form = definition(listOf(
             field("code", rules = listOf(

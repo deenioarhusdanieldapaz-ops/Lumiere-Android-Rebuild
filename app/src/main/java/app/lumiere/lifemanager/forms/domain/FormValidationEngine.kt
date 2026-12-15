@@ -10,6 +10,7 @@ import java.util.Collections
 private const val MAX_VALIDATION_VALUES = 256
 private const val MAX_VALIDATION_TEXT_CODE_POINTS = 16_384
 private const val MAX_VALIDATION_DECIMAL_LENGTH = 256
+private const val MAX_PATTERN_INPUT_CODE_POINTS = 4_096
 private const val MAX_VALIDATION_SELECTIONS = 128
 private val VALIDATION_VALUE_ID = Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 
@@ -217,31 +218,48 @@ object FormValidationEngine {
         if (empty(value)) return null
         val parameter = rule.parameters["value"] ?: return "INVALID_VALIDATION_RULE"
         return when (rule.code) {
-            FormValidationCode.MIN_LENGTH -> text(value)?.let {
-                if (it.codePointCount(0, it.length) < parameter.toInt()) "MIN_LENGTH" else null
-            }
-            FormValidationCode.MAX_LENGTH -> text(value)?.let {
-                if (it.codePointCount(0, it.length) > parameter.toInt()) "MAX_LENGTH" else null
+            FormValidationCode.MIN_LENGTH, FormValidationCode.MAX_LENGTH -> {
+                val limit = parameter.toIntOrNull() ?: return "INVALID_VALIDATION_RULE"
+                text(value)?.let {
+                    val length = it.codePointCount(0, it.length)
+                    if (rule.code == FormValidationCode.MIN_LENGTH && length < limit) "MIN_LENGTH"
+                    else if (rule.code == FormValidationCode.MAX_LENGTH && length > limit) "MAX_LENGTH"
+                    else null
+                }
             }
             FormValidationCode.PATTERN -> text(value)?.let {
-                if (!Regex(parameter).matches(it)) "PATTERN" else null
+                if (it.codePointCount(0, it.length) > MAX_PATTERN_INPUT_CODE_POINTS) {
+                    "VALUE_OUT_OF_BOUNDS"
+                } else if (!isSafeFormValidationPattern(parameter)) {
+                    "INVALID_VALIDATION_RULE"
+                } else {
+                    runCatching { Regex(parameter).matches(it) }.fold(
+                        onSuccess = { matches -> if (matches) null else "PATTERN" },
+                        onFailure = { "VALIDATION_UNAVAILABLE" }
+                    )
+                }
             }
             FormValidationCode.MIN_VALUE, FormValidationCode.MAX_VALUE -> {
-                val number = number(value ?: return null) ?: return null
-                val bound = BigDecimal(parameter)
+                val number = number(value) ?: return null
+                val bound = runCatching { BigDecimal(parameter) }.getOrNull()
+                    ?: return "INVALID_VALIDATION_RULE"
                 if (rule.code == FormValidationCode.MIN_VALUE && number < bound) "MIN_VALUE"
                 else if (rule.code == FormValidationCode.MAX_VALUE && number > bound) "MAX_VALUE"
                 else null
             }
             FormValidationCode.MIN_SELECTIONS, FormValidationCode.MAX_SELECTIONS -> {
                 val count = (value as? FormValue.Selection)?.selectedIds?.size ?: return null
-                if (rule.code == FormValidationCode.MIN_SELECTIONS && count < parameter.toInt()) "MIN_SELECTIONS"
-                else if (rule.code == FormValidationCode.MAX_SELECTIONS && count > parameter.toInt()) "MAX_SELECTIONS"
+                val limit = parameter.toIntOrNull() ?: return "INVALID_VALIDATION_RULE"
+                if (rule.code == FormValidationCode.MIN_SELECTIONS && count < limit) "MIN_SELECTIONS"
+                else if (rule.code == FormValidationCode.MAX_SELECTIONS && count > limit) "MAX_SELECTIONS"
                 else null
             }
             FormValidationCode.DATE_NOT_BEFORE, FormValidationCode.DATE_NOT_AFTER -> {
-                val date = (value as? FormValue.DateValue)?.isoDate?.let(LocalDate::parse) ?: return null
-                val bound = LocalDate.parse(parameter)
+                val date = (value as? FormValue.DateValue)?.isoDate?.let {
+                    runCatching { LocalDate.parse(it) }.getOrNull()
+                } ?: return "INVALID_VALIDATION_RULE"
+                val bound = runCatching { LocalDate.parse(parameter) }.getOrNull()
+                    ?: return "INVALID_VALIDATION_RULE"
                 if (rule.code == FormValidationCode.DATE_NOT_BEFORE && date.isBefore(bound)) "DATE_NOT_BEFORE"
                 else if (rule.code == FormValidationCode.DATE_NOT_AFTER && date.isAfter(bound)) "DATE_NOT_AFTER"
                 else null

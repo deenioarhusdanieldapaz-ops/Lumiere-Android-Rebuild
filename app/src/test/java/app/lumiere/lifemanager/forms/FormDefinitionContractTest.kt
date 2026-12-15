@@ -300,6 +300,24 @@ class FormDefinitionContractTest {
     }
 
     @Test
+    fun rejectsRegexPatternsOutsideTheBoundedSafeGrammar() {
+        val base = definition().fields.single().copy(type = FormFieldType.SHORT_TEXT, initialValue = null)
+        listOf("(a+)+$", "(a|aa)+$", "a*a*", "\\\\1").forEachIndexed { index, pattern ->
+            val field = base.copy(validationRules = listOf(
+                FormValidationRule(
+                    ruleId = "unsafe.$index",
+                    code = FormValidationCode.PATTERN,
+                    parameters = mapOf("value" to pattern)
+                )
+            ))
+            assertInvalid(
+                definition(listOf(field)),
+                "INVALID_VALIDATION_RULE_PARAMETERS"
+            )
+        }
+    }
+
+    @Test
     fun validateAndSnapshotReturnsTheExactImmutableValidatedDefinition() {
         val mutableFields = mutableListOf(definition().fields.single())
         val input = definition(mutableFields)

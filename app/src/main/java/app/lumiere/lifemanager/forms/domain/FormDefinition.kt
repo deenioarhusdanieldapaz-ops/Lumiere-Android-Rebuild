@@ -324,6 +324,66 @@ sealed interface FormDefinitionValidation {
 }
 
 /**
+ * Deliberately small regex grammar for user-authored validation patterns.
+ * It excludes groups, alternation, backreferences and unbounded quantifiers.
+ * At most one bounded repetition is allowed to prevent catastrophic backtracking.
+ */
+internal fun isSafeFormValidationPattern(pattern: String): Boolean {
+    if (pattern.isEmpty() || pattern.length > 256) return false
+    var index = 0
+    var hasBoundedRepetition = false
+    while (index < pattern.length) {
+        val current = pattern[index]
+        if (current == '^') {
+            if (index != 0) return false
+            index++
+            continue
+        }
+        if (current.code == 36) {
+            if (index != pattern.lastIndex) return false
+            index++
+            continue
+        }
+
+        when (current) {
+            '\\' -> {
+                index++
+                if (index >= pattern.length || pattern[index] !in "dws") return false
+                index++
+            }
+            '[' -> {
+                val end = pattern.indexOf(']', startIndex = index + 1)
+                if (end <= index + 1) return false
+                val body = pattern.substring(index + 1, end)
+                if (body.any { !it.isLetterOrDigit() && it != '-' && it != '_' }) return false
+                index = end + 1
+            }
+            '.', '_', '-', ' ' -> index++
+            else -> {
+                if (!current.isLetterOrDigit()) return false
+                index++
+            }
+        }
+
+        if (index < pattern.length && pattern[index] == '{') {
+            if (hasBoundedRepetition) return false
+            val end = pattern.indexOf('}', startIndex = index + 1)
+            if (end < 0) return false
+            val bounds = pattern.substring(index + 1, end).split(',')
+            if (bounds.isEmpty() || bounds.size > 2 ||
+                bounds.any { it.isEmpty() || it.length > 3 || it.any { char -> !char.isDigit() } }
+            ) return false
+            val minimum = bounds[0].toIntOrNull() ?: return false
+            val maximum = if (bounds.size == 2) bounds[1].toIntOrNull() ?: return false else minimum
+            if (minimum > maximum || maximum > 256) return false
+            hasBoundedRepetition = true
+            index = end + 1
+        }
+    }
+    return runCatching { Regex(pattern) }.isSuccess
+}
+
+/**
  * Structural validation only. Valid does not authenticate a producer, grant permissions,
  * authorize submission, or prove that a module accepts the supplied values.
  */
