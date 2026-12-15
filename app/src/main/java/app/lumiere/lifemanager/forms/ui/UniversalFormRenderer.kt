@@ -203,7 +203,13 @@ private fun LumiereFormFieldRenderer(
             FormFieldType.PERCENTAGE,
             FormFieldType.QUANTITY,
             FormFieldType.FINANCIAL -> {
-                val decimal = field.type != FormFieldType.INTEGER
+                val decimal = field.type in setOf(
+                    FormFieldType.DECIMAL,
+                    FormFieldType.CURRENCY,
+                    FormFieldType.PERCENTAGE,
+                    FormFieldType.QUANTITY,
+                    FormFieldType.FINANCIAL
+                )
                 val current = when (value) {
                     is FormValue.Integer -> value.value.toString()
                     is FormValue.Decimal -> value.exactValue
