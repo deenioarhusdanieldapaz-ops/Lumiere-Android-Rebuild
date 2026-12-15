@@ -1,26 +1,46 @@
 package app.lumiere.lifemanager.forms.ui.components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material3.Surface
 import app.lumiere.lifemanager.forms.domain.FormOption
 import app.lumiere.lifemanager.forms.domain.FormValue
 import app.lumiere.lifemanager.ui.theme.LumiereSpacing
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 /**
  * Reusable, controlled form fields.
@@ -79,13 +99,14 @@ fun LumiereNumberField(
         isError = errorMessage != null,
         singleLine = true,
         enabled = enabled,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = if (allowDecimal) KeyboardType.Decimal else KeyboardType.Number
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = if (allowDecimal) androidx.compose.ui.text.input.KeyboardType.Decimal
+            else androidx.compose.ui.text.input.KeyboardType.Number
         )
     )
 }
 
-/** Date values are exchanged as ISO-8601 text (yyyy-MM-dd). */
+/** Opens a visual Material calendar and returns the selected date as ISO-8601 (yyyy-MM-dd). */
 @Composable
 fun LumiereDateField(
     label: String,
@@ -96,22 +117,70 @@ fun LumiereDateField(
     required: Boolean = false,
     enabled: Boolean = true
 ) {
+    var showPicker by rememberSaveable { mutableStateOf(false) }
+    val selectedDate = remember(isoDate) {
+        runCatching { LocalDate.parse(isoDate) }.getOrNull()
+    }
+    val datePickerState = rememberDatePickerState(
+        initialSelectedDateMillis = selectedDate
+            ?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
+    )
+
     OutlinedTextField(
         value = isoDate,
-        onValueChange = onDateChange,
-        modifier = modifier.fillMaxWidth(),
+        onValueChange = {},
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = { showPicker = true }
+            )
+            .semantics { contentDescription = "$label. Abrir calendário." },
+        readOnly = true,
+        enabled = enabled,
         label = { Text(if (required) "$label *" else label) },
+        placeholder = { Text("Selecionar data") },
+        trailingIcon = {
+            TextButton(onClick = { showPicker = true }, enabled = enabled) {
+                Text("Calendário")
+            }
+        },
         supportingText = {
-            Text(errorMessage ?: "Formato: AAAA-MM-DD")
+            if (errorMessage != null) Text(errorMessage)
         },
         isError = errorMessage != null,
-        singleLine = true,
-        enabled = enabled,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+        singleLine = true
     )
+
+    if (showPicker) {
+        DatePickerDialog(
+            onDismissRequest = { showPicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            onDateChange(
+                                Instant.ofEpochMilli(millis)
+                                    .atZone(ZoneOffset.UTC)
+                                    .toLocalDate()
+                                    .format(DateTimeFormatter.ISO_LOCAL_DATE)
+                            )
+                        }
+                        showPicker = false
+                    }
+                ) { Text("Confirmar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPicker = false }) { Text("Cancelar") }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
 }
 
-/** Time values are exchanged as 24-hour ISO-8601 text (HH:mm). */
+/** Opens a visual 24-hour clock and returns the selected time as ISO-8601 (HH:mm). */
 @Composable
 fun LumiereTimeField(
     label: String,
@@ -122,19 +191,83 @@ fun LumiereTimeField(
     required: Boolean = false,
     enabled: Boolean = true
 ) {
+    var showPicker by rememberSaveable { mutableStateOf(false) }
+    val selectedTime = remember(isoTime) {
+        runCatching { LocalTime.parse(isoTime) }.getOrNull()
+    }
+
     OutlinedTextField(
         value = isoTime,
-        onValueChange = onTimeChange,
-        modifier = modifier.fillMaxWidth(),
+        onValueChange = {},
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = { showPicker = true }
+            )
+            .semantics { contentDescription = "$label. Abrir relógio." },
+        readOnly = true,
+        enabled = enabled,
         label = { Text(if (required) "$label *" else label) },
+        placeholder = { Text("Selecionar hora") },
+        trailingIcon = {
+            TextButton(onClick = { showPicker = true }, enabled = enabled) {
+                Text("Relógio")
+            }
+        },
         supportingText = {
-            Text(errorMessage ?: "Formato: HH:mm (24 horas)")
+            if (errorMessage != null) Text(errorMessage)
         },
         isError = errorMessage != null,
-        singleLine = true,
-        enabled = enabled,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+        singleLine = true
     )
+
+    if (showPicker) {
+        val timeState = rememberTimePickerState(
+            initialHour = selectedTime?.hour ?: 8,
+            initialMinute = selectedTime?.minute ?: 0,
+            is24Hour = true
+        )
+        Dialog(
+            onDismissRequest = { showPicker = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = LumiereSpacing.lg),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(
+                    modifier = Modifier.padding(LumiereSpacing.lg),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(LumiereSpacing.md)
+                ) {
+                    Text("Selecionar hora", style = MaterialTheme.typography.titleLarge)
+                    TimePicker(state = timeState)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = { showPicker = false }) {
+                            Text("Cancelar")
+                        }
+                        TextButton(
+                            onClick = {
+                                onTimeChange(
+                                    LocalTime.of(timeState.hour, timeState.minute)
+                                        .format(DateTimeFormatter.ofPattern("HH:mm"))
+                                )
+                                showPicker = false
+                            }
+                        ) { Text("Confirmar") }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
