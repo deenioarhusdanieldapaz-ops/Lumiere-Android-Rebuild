@@ -691,7 +691,10 @@ class FormValidationEngineTest {
         ))
         val result = FormValidationEngine.validateIndividual(
             form,
-            emptyMap(),
+            mapOf(
+                "secret" to FormValue.Integer(99),
+                "remote" to FormValue.Integer(88)
+            ),
             accessStates = mapOf(
                 "secret" to app.lumiere.lifemanager.forms.domain.FormFieldAccessState.DENIED,
                 "remote" to app.lumiere.lifemanager.forms.domain.FormFieldAccessState.UNAVAILABLE
