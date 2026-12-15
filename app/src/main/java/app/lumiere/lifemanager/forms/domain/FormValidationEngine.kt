@@ -240,6 +240,7 @@ object FormValidationEngine {
                 }
             }
             FormValidationCode.MIN_VALUE, FormValidationCode.MAX_VALUE -> {
+                if (value == null) return null
                 val number = number(value) ?: return null
                 val bound = runCatching { BigDecimal(parameter) }.getOrNull()
                     ?: return "INVALID_VALIDATION_RULE"
