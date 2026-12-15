@@ -394,17 +394,36 @@ class FormDefinitionContractTest {
     }
 
     @Test
-    fun automaticModeSelectsMultiStepForMoreThanEightFields() {
+    fun automaticModeSelectsFullForMoreThanEightFieldsInOneSection() {
         val base = definition().fields.single().copy(initialValue = null)
         val fields = (1..9).map { base.copy(fieldId = "field_$it") }
         assertEquals(
-            FormModeSelection.Selected(FormMode.MULTI_STEP),
+            FormModeSelection.Selected(FormMode.FULL),
             FormModeSelector.select(definition(fields))
         )
     }
 
     @Test
-    fun automaticModeSelectsMultiStepForComplexVisibilityChain() {
+    fun automaticModeSelectsMultiStepForMoreThanEightFieldsAcrossRealSections() {
+        val base = definition().fields.single().copy(initialValue = null)
+        val sections = listOf(
+            FormSectionDefinition("first", "Primeira", 0),
+            FormSectionDefinition("second", "Segunda", 1)
+        )
+        val fields = (1..9).map { index ->
+            base.copy(
+                fieldId = "field_$index",
+                sectionId = if (index <= 4) "first" else "second"
+            )
+        }
+        assertEquals(
+            FormModeSelection.Selected(FormMode.MULTI_STEP),
+            FormModeSelector.select(definition(fields).copy(sections = sections))
+        )
+    }
+
+    @Test
+    fun automaticModeKeepsComplexVisibilityChainInFullWhenOnlyOneSectionExists() {
         val base = definition().fields.single().copy(type = FormFieldType.SHORT_TEXT, initialValue = null)
         val first = base.copy(fieldId = "first")
         val second = base.copy(
@@ -416,8 +435,32 @@ class FormDefinitionContractTest {
             visibility = FormVisibilityRule("second", FormVisibilityOperator.IS_SET)
         )
         assertEquals(
-            FormModeSelection.Selected(FormMode.MULTI_STEP),
+            FormModeSelection.Selected(FormMode.FULL),
             FormModeSelector.select(definition(listOf(first, second, third)))
+        )
+    }
+
+    @Test
+    fun automaticModeSelectsMultiStepForComplexVisibilityChainAcrossSections() {
+        val base = definition().fields.single().copy(type = FormFieldType.SHORT_TEXT, initialValue = null)
+        val first = base.copy(fieldId = "first", sectionId = "first")
+        val second = base.copy(
+            fieldId = "second",
+            sectionId = "second",
+            visibility = FormVisibilityRule("first", FormVisibilityOperator.IS_SET)
+        )
+        val third = base.copy(
+            fieldId = "third",
+            sectionId = "second",
+            visibility = FormVisibilityRule("second", FormVisibilityOperator.IS_SET)
+        )
+        val sections = listOf(
+            FormSectionDefinition("first", "Primeira", 0),
+            FormSectionDefinition("second", "Segunda", 1)
+        )
+        assertEquals(
+            FormModeSelection.Selected(FormMode.MULTI_STEP),
+            FormModeSelector.select(definition(listOf(first, second, third)).copy(sections = sections))
         )
     }
 
@@ -440,11 +483,20 @@ class FormDefinitionContractTest {
 
     @Test
     fun explicitFullPolicyIsRejectedWhenProgressionIsRequired() {
-        val value = definition().copy(
+        val sections = listOf(
+            FormSectionDefinition("first", "Primeira", 0),
+            FormSectionDefinition("second", "Segunda", 1)
+        )
+        val fields = (1..9).map { index ->
+            definition().fields.single().copy(
+                fieldId = "field_$index",
+                sectionId = if (index <= 4) "first" else "second",
+                initialValue = null
+            )
+        }
+        val value = definition(fields).copy(
             modePolicy = FormModePolicy.FULL_ONLY,
-            fields = (1..9).map { index ->
-                definition().fields.single().copy(fieldId = "field_$index", initialValue = null)
-            }
+            sections = sections
         )
         assertEquals(
             FormModeSelection.Rejected(listOf("FULL_MODE_CANNOT_SATISFY_REQUIRED_PROGRESSION")),
@@ -453,8 +505,23 @@ class FormDefinitionContractTest {
     }
 
     @Test
-    fun explicitMultiStepPolicyIsHonoured() {
+    fun explicitMultiStepPolicyIsRejectedWithoutRealSections() {
         val value = definition().copy(modePolicy = FormModePolicy.MULTI_STEP_ONLY)
+        assertEquals(
+            FormModeSelection.Rejected(listOf("MULTI_STEP_REQUIRES_MULTIPLE_SECTIONS")),
+            FormModeSelector.select(value)
+        )
+    }
+
+    @Test
+    fun explicitMultiStepPolicyIsHonouredWithRealSections() {
+        val value = definition().copy(
+            modePolicy = FormModePolicy.MULTI_STEP_ONLY,
+            sections = listOf(
+                FormSectionDefinition("main", "Principal", 0),
+                FormSectionDefinition("details", "Detalhes", 1)
+            )
+        )
         assertEquals(FormModeSelection.Selected(FormMode.MULTI_STEP), FormModeSelector.select(value))
     }
 
