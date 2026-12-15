@@ -687,13 +687,14 @@ sealed interface FormModeSelection {
  * Selects a presentation mode from a validated immutable snapshot.
  *
  * Automatic thresholds:
- * - MULTI_STEP when there are at least 3 sections, more than 8 fields, or a visibility
- *   dependency chain spanning at least 3 fields.
+ * - MULTI_STEP when there are at least 3 real sections, or at least 2 sections combined
+ *   with more than 8 fields or a visibility dependency chain spanning at least 3 fields.
  * - QUICK when there are at most 4 fields, exactly 1 section, and no visibility dependencies.
- * - FULL for all remaining non-complex forms.
+ * - FULL for all remaining forms. A single section is never presented as multiple steps.
  *
  * Explicit module policies are honoured, except QUICK_ONLY/FULL_ONLY are rejected when they
- * would suppress progression required by the complexity thresholds.
+ * would suppress progression required by the complexity thresholds. MULTI_STEP_ONLY requires
+ * at least 2 real sections; the selector never invents section boundaries.
  */
 object FormModeSelector {
     fun select(input: FormDefinition): FormModeSelection =
@@ -719,9 +720,11 @@ object FormModeSelector {
             depth
         } ?: 0
 
+        val hasMultipleSections = definition.sections.size >= 2
         val requiresProgression = definition.sections.size >= 3 ||
-            definition.fields.size > 8 ||
-            dependencyDepth >= 3
+            (hasMultipleSections && (
+                definition.fields.size > 8 || dependencyDepth >= 3
+            ))
         val quickEligible = definition.fields.size <= 4 &&
             definition.sections.size == 1 &&
             dependencies.values.all { it == null }
@@ -742,8 +745,11 @@ object FormModeSelector {
             } else {
                 FormModeSelection.Rejected(listOf("FULL_MODE_CANNOT_SATISFY_REQUIRED_PROGRESSION"))
             }
-            FormModePolicy.MULTI_STEP_ONLY ->
+            FormModePolicy.MULTI_STEP_ONLY -> if (hasMultipleSections) {
                 FormModeSelection.Selected(FormMode.MULTI_STEP)
+            } else {
+                FormModeSelection.Rejected(listOf("MULTI_STEP_REQUIRES_MULTIPLE_SECTIONS"))
+            }
         }
     }
 }
