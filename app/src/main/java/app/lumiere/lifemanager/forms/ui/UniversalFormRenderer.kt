@@ -2,8 +2,11 @@ package app.lumiere.lifemanager.forms.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,7 +48,9 @@ fun LumiereUniversalFormRenderer(
     session: FormSessionSnapshot,
     modifier: Modifier = Modifier,
     onValueChange: (fieldId: String, value: FormValue?) -> Unit,
-    onAddAttachment: (fieldId: String) -> Unit = {}
+    onAddAttachment: (fieldId: String) -> Unit = {},
+    onPreviousSection: () -> Unit,
+    onContinueSection: () -> Unit
 ) {
     val validation = remember(definition) {
         FormDefinitionValidator.validateAndSnapshot(definition)
@@ -198,12 +203,95 @@ fun LumiereUniversalFormRenderer(
             }
 
             app.lumiere.lifemanager.forms.domain.FormMode.MULTI_STEP -> {
-                // Implemented in the dedicated MULTI_STEP substep; never silently
-                // render a multi-step session as QUICK or FULL.
-                LumiereAlertMessage(
-                    title = "Formulário por etapas",
-                    message = "A navegação por etapas será ativada na etapa própria."
-                )
+                val sectionIndex = session.currentSectionIndex
+                val section = orderedSections.getOrNull(sectionIndex)
+
+                if (orderedSections.size != session.sectionCount || section == null) {
+                    LumiereErrorState(
+                        message = "MULTI_STEP_SECTION_STATE_INVALID"
+                    )
+                } else {
+                    Text(
+                        text = "Etapa ${sectionIndex + 1} de ${orderedSections.size}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = LumiereColors.Gold
+                    )
+                    LinearProgressIndicator(
+                        progress = (sectionIndex + 1f) / orderedSections.size.toFloat(),
+                        modifier = Modifier.fillMaxWidth(),
+                        color = LumiereColors.Gold,
+                        trackColor = LumiereColors.SurfaceElevated
+                    )
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = LumiereColors.Surface,
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(LumiereSpacing.lg),
+                            verticalArrangement = Arrangement.spacedBy(LumiereSpacing.md)
+                        ) {
+                            Text(
+                                text = section.title,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = LumiereColors.Gold
+                            )
+                            section.description?.let {
+                                Text(
+                                    text = it,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = LumiereColors.MutedIvory
+                                )
+                            }
+                            val fields = safeDefinition.fields.filter {
+                                it.sectionId == section.sectionId && it.fieldId in visibleFieldIds
+                            }
+                            LumiereFormSectionFields(
+                                fields = fields,
+                                session = session,
+                                editable = editable,
+                                onValueChange = onValueChange,
+                                onAddAttachment = onAddAttachment
+                            )
+                            if (fields.isEmpty()) {
+                                LumiereEmptyState(
+                                    title = "Nenhum campo disponível",
+                                    description = "Não existem campos visíveis nesta etapa."
+                                )
+                            }
+                        }
+                    }
+
+                    session.issues.filter { it.fieldId == null }.forEach { issue ->
+                        LumiereInlineMessage(issue.code, isError = true)
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(LumiereSpacing.md)
+                    ) {
+                        Button(
+                            onClick = onPreviousSection,
+                            enabled = editable && sectionIndex > 0,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Voltar")
+                        }
+                        Button(
+                            onClick = onContinueSection,
+                            enabled = editable,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                if (sectionIndex == orderedSections.lastIndex) {
+                                    "Validar etapa"
+                                } else {
+                                    "Validar e continuar"
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
     }
