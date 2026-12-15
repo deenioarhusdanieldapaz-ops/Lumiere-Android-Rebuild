@@ -644,6 +644,45 @@ fun LumiereMultiSelectionField(
     }
 }
 
+internal fun filterFormOptions(options: List<FormOption>, query: String): List<FormOption> =
+    if (query.isBlank()) options
+    else options.filter { it.label.contains(query, ignoreCase = true) }
+
+@Composable
+fun LumiereSearchableListField(
+    stateKey: String,
+    label: String,
+    options: List<FormOption>,
+    selectedIds: Set<String>,
+    onSelectionChange: (Set<String>) -> Unit,
+    enabled: Boolean = true
+) {
+    var query by rememberSaveable(stateKey) { mutableStateOf("") }
+    val filteredOptions = filterFormOptions(options, query)
+    Column(verticalArrangement = Arrangement.spacedBy(LumiereSpacing.xs)) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Pesquisar opções") },
+            singleLine = true,
+            enabled = enabled
+        )
+        Text("Selecionadas: ${selectedIds.size}", style = MaterialTheme.typography.bodySmall)
+        if (filteredOptions.isEmpty()) {
+            Text("Nenhuma opção corresponde à pesquisa.", style = MaterialTheme.typography.bodySmall)
+        } else {
+            LumiereMultiSelectionField(
+                label = label,
+                options = filteredOptions,
+                selectedIds = selectedIds,
+                onSelectionChange = onSelectionChange,
+                enabled = enabled
+            )
+        }
+    }
+}
+
 data class LumiereSearchResult(
     val providerId: String,
     val referenceId: String,
@@ -676,6 +715,7 @@ fun LumiereSearchField(
     enabled: Boolean = true
 ) {
     var query by rememberSaveable(stateKey) { mutableStateOf("") }
+    val queryTooLong = query.codePointCount(0, query.length) > 256
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(LumiereSpacing.xs)
@@ -691,9 +731,16 @@ fun LumiereSearchField(
         )
         if (onSearch != null) {
             Button(
-                onClick = { onSearch(query.trim()) },
-                enabled = enabled && query.isNotBlank()
+                onClick = { onSearch(query) },
+                enabled = enabled && query.isNotBlank() && !queryTooLong
             ) { Text("Pesquisar") }
+            if (queryTooLong) {
+                Text(
+                    "A consulta não pode ultrapassar 256 caracteres.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
         } else {
             Text(
                 "Fornecedor autorizado de pesquisa ainda não integrado.",

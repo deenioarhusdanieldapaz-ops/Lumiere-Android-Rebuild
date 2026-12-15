@@ -40,6 +40,7 @@ import app.lumiere.lifemanager.forms.ui.components.LumiereMultiSelectionField
 import app.lumiere.lifemanager.forms.ui.components.LumiereNumberField
 import app.lumiere.lifemanager.forms.ui.components.LumiereReferenceField
 import app.lumiere.lifemanager.forms.ui.components.LumiereSearchField
+import app.lumiere.lifemanager.forms.ui.components.LumiereSearchableListField
 import app.lumiere.lifemanager.forms.ui.components.LumiereSearchResult
 import app.lumiere.lifemanager.forms.ui.components.LumiereSingleSelectionField
 import app.lumiere.lifemanager.forms.ui.components.LumiereTextField
@@ -626,9 +627,20 @@ private fun LumiereFormFieldRenderer(
             }
 
             FormFieldType.MULTI_SELECTION,
-            FormFieldType.SEARCHABLE_LIST,
             FormFieldType.TAGS -> {
                 LumiereMultiSelectionField(
+                    label = field.label,
+                    options = field.formatting.options,
+                    selectedIds = (value as? FormValue.Selection)?.selectedIds?.toSet().orEmpty(),
+                    onSelectionChange = { onValueChange(FormValue.Selection(it.toList())) },
+                    enabled = enabled
+                )
+                if (errorMessage != null) LumiereInlineMessage(errorMessage, isError = true)
+            }
+
+            FormFieldType.SEARCHABLE_LIST -> {
+                LumiereSearchableListField(
+                    stateKey = field.fieldId,
                     label = field.label,
                     options = field.formatting.options,
                     selectedIds = (value as? FormValue.Selection)?.selectedIds?.toSet().orEmpty(),
