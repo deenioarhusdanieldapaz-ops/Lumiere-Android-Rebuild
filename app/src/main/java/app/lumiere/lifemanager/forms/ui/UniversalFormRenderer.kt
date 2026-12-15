@@ -50,7 +50,11 @@ fun LumiereUniversalFormRenderer(
     onValueChange: (fieldId: String, value: FormValue?) -> Unit,
     onAddAttachment: (fieldId: String) -> Unit = {},
     onPreviousSection: () -> Unit,
-    onContinueSection: () -> Unit
+    onContinueSection: () -> Unit,
+    draftState: FormDraftPresentationState = FormDraftPresentationState.Hidden,
+    onSaveDraft: (() -> Unit)? = null,
+    onResumeDraft: ((String) -> Unit)? = null,
+    onDiscardDraft: ((String) -> Unit)? = null
 ) {
     val validation = remember(definition) {
         FormDefinitionValidator.validateAndSnapshot(definition)
@@ -100,6 +104,13 @@ fun LumiereUniversalFormRenderer(
             text = safeDefinition.title,
             style = MaterialTheme.typography.headlineSmall,
             color = LumiereColors.Ivory
+        )
+
+        LumiereFormDraftStatus(
+            state = draftState,
+            onSaveDraft = onSaveDraft,
+            onResumeDraft = onResumeDraft,
+            onDiscardDraft = onDiscardDraft
         )
 
         when (session.mode) {
