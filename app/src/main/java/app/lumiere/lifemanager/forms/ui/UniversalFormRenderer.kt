@@ -197,10 +197,12 @@ private fun LumiereFormFieldRenderer(
             }
 
             FormFieldType.INTEGER,
+            FormFieldType.ORDER,
             FormFieldType.DECIMAL,
             FormFieldType.CURRENCY,
             FormFieldType.PERCENTAGE,
-            FormFieldType.QUANTITY -> {
+            FormFieldType.QUANTITY,
+            FormFieldType.FINANCIAL -> {
                 val decimal = field.type != FormFieldType.INTEGER
                 val current = when (value) {
                     is FormValue.Integer -> value.value.toString()
@@ -216,7 +218,7 @@ private fun LumiereFormFieldRenderer(
                             input.isBlank() -> null
                             decimal -> runCatching { FormValue.Decimal(input) }
                                 .getOrElse { FormValue.Text(input) }
-                            else -> input.toLongOrNull()?.let(FormValue::Integer)
+                            else -> input.toLongOrNull()?.let { FormValue.Integer(it) }
                                 ?: FormValue.Text(input)
                         }
                         onValueChange(next)
@@ -256,7 +258,7 @@ private fun LumiereFormFieldRenderer(
             FormFieldType.PRIORITY,
             FormFieldType.STATE,
             FormFieldType.CATEGORY,
-            FormFieldType.ORDER -> {
+            -> {
                 val selected = (value as? FormValue.Selection)?.selectedIds?.firstOrNull()
                 LumiereSingleSelectionField(
                     label = field.label,
