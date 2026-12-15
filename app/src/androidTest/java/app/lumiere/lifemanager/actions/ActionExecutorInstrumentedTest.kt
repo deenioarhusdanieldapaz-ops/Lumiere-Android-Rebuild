@@ -171,6 +171,85 @@ class ActionExecutorInstrumentedTest {
     }
 
     @Test
+    fun strictHumanApprovalExecutesEffectAndPersistsHumanOrigin(): Unit = runBlocking {
+        db.actionStateDao().insert(
+            ActionStateEntity(
+                actionId = "action-strict-human",
+                state = ActionState.PROPOSED.name,
+                actionVersion = 1L,
+                dataRevision = 1L,
+                updatedAtEpochMillis = 10L,
+                reasonCode = null
+            )
+        )
+        val requiresApproval = ActionAuthorizationProvider { _, _ ->
+            AuthorizationDecision.RequiresApproval
+        }
+        val humanApprovals = ApprovalRepository(
+            db, authorizationProvider = requiresApproval
+        )
+        val humanExecutor = ActionExecutor(db, humanApprovals)
+        val submission = humanApprovals.submit(
+            mode = SubmissionMode.STRICT,
+            approvalId = "approval-strict-human",
+            actionId = "action-strict-human",
+            actionVersion = 1L,
+            dataRevision = 1L,
+            purpose = "EXECUTE_ACTION",
+            principalId = "test-owner",
+            scopeId = "test-scope",
+            now = 20L,
+            expiresAt = 1_000L
+        )
+        assertEquals(SubmissionStatus.PENDING_APPROVAL, submission.status)
+        assertEquals(
+            ApprovalResult.APPROVED,
+            humanApprovals.approve("approval-strict-human", 25L)
+        )
+
+        val request = ExecutionRequest(
+            "execution-strict-human",
+            "idempotency-strict-human",
+            "correlation-strict-human",
+            RevalidationRequest(
+                approvalId = "approval-strict-human",
+                actionId = "action-strict-human",
+                actionVersion = 1L,
+                dataRevision = 1L,
+                purpose = "EXECUTE_ACTION",
+                nowEpochMillis = 30L,
+                permissionGranted = false,
+                hasConflict = true,
+                mode = SubmissionMode.STRICT,
+                authorizationEvidenceId = null,
+                principalId = "test-owner",
+                scopeId = "test-scope"
+            ),
+            "test.action.recovery"
+        )
+        val effectCalls = AtomicInteger(0)
+        val result = humanExecutor.execute(request) { _ ->
+            effectCalls.incrementAndGet()
+            "strict-human-effect"
+        }
+
+        assertEquals(ExecutionStatus.EXECUTED, result.status)
+        assertEquals(1, effectCalls.get())
+        assertEquals(
+            ActionState.EXECUTED.name,
+            db.actionStateDao().get("action-strict-human")?.state
+        )
+        assertEquals(
+            ApprovalStatus.CONSUMED.name,
+            db.actionApprovalDao().get("approval-strict-human")?.status
+        )
+        val record = db.executionRecordDao()
+            .getByIdempotencyKey("idempotency-strict-human")
+        assertEquals("approval-strict-human", record?.approvalId)
+        assertEquals("strict-human-effect", record?.resultPayload)
+    }
+
+    @Test
     fun defaultExecutorProviderFailsClosedBeforeEffect(): Unit = runBlocking {
         val request = approvedRequest()
         val denyByDefaultExecutor = ActionExecutor(db)
