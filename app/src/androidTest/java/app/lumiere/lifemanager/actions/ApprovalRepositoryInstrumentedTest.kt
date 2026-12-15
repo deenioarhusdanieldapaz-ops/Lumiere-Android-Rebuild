@@ -527,14 +527,16 @@ class ApprovalRepositoryInstrumentedTest {
 
     @Test
     fun strictHumanApprovalStillBlocksTechnicalDenialAndConflict(): Unit = runBlocking {
-        for (decision in listOf(
+        for (blockedDecision in listOf(
             AuthorizationDecision.Denied,
             AuthorizationDecision.Conflict
         )) {
             val db = database()
             try {
                 seedProposedAction(db)
-                val provider = ActionAuthorizationProvider { _, _ -> decision }
+                var currentDecision: AuthorizationDecision =
+                    AuthorizationDecision.RequiresApproval
+                val provider = ActionAuthorizationProvider { _, _ -> currentDecision }
                 val repository = ApprovalRepository(
                     db, authorizationProvider = provider
                 )
@@ -550,14 +552,51 @@ class ApprovalRepositoryInstrumentedTest {
                     now = 20L,
                     expiresAt = 900L
                 )
+                assertEquals(SubmissionStatus.PENDING_APPROVAL, submission.status)
                 assertEquals(
-                    if (decision == AuthorizationDecision.Denied)
-                        SubmissionStatus.BLOCKED else SubmissionStatus.CONFLICT,
-                    submission.status
+                    ApprovalResult.APPROVED,
+                    repository.approve("strict-blocked", 30L)
+                )
+
+                currentDecision = blockedDecision
+                val strictRequest = RevalidationRequest(
+                    approvalId = "strict-blocked",
+                    actionId = "action-1",
+                    actionVersion = 1L,
+                    dataRevision = 1L,
+                    purpose = "EXECUTE_TASK",
+                    nowEpochMillis = 40L,
+                    permissionGranted = true,
+                    hasConflict = false,
+                    mode = SubmissionMode.STRICT,
+                    principalId = "test-owner",
+                    scopeId = "test-scope"
+                )
+                val result = repository.reserveForExecution(
+                    ExecutionRequest(
+                        "execution-blocked",
+                        "key-blocked",
+                        "correlation-blocked",
+                        strictRequest,
+                        "test.action.recovery"
+                    )
                 )
                 assertEquals(
-                    ActionState.PROPOSED.name,
+                    if (blockedDecision == AuthorizationDecision.Denied)
+                        ApprovalResult.PERMISSION_DENIED else ApprovalResult.CONFLICT,
+                    result
+                )
+                assertEquals(
+                    ApprovalStatus.APPROVED.name,
+                    db.actionApprovalDao().get("strict-blocked")?.status
+                )
+                assertEquals(
+                    ActionState.APPROVED.name,
                     db.actionStateDao().get("action-1")?.state
+                )
+                assertEquals(
+                    null,
+                    db.executionAttemptDao().getByExecutionId("execution-blocked")
                 )
             } finally {
                 db.close()
