@@ -72,7 +72,8 @@ object FormValidationEngine {
         input: FormDefinition,
         values: Map<String, FormValue?>,
         sectionId: String?,
-        includeRelationalRules: Boolean
+        includeRelationalRules: Boolean,
+        excludedFieldIds: Set<String> = emptySet()
     ): FormValidationResult {
         val checked = FormDefinitionValidator.validateAndSnapshot(input)
         if (checked is FormDefinitionValidation.Invalid) return FormValidationResult.Rejected(checked.reasons)
@@ -95,7 +96,7 @@ object FormValidationEngine {
         val issues = linkedSetOf<FormSessionIssue>()
         val invalidValueFields = mutableSetOf<String>()
         suppliedValues.forEach { (id, value) ->
-            if (id !in visibleFieldIds) return@forEach
+            if (id !in visibleFieldIds || id in excludedFieldIds) return@forEach
             val field = fields.getValue(id)
             if (!bounded(value)) {
                 issues += FormSessionIssue(id, "VALUE_OUT_OF_BOUNDS")
@@ -138,7 +139,7 @@ object FormValidationEngine {
         }
         definition.fields.forEach { field ->
             if (sectionId != null && field.sectionId != sectionId) return@forEach
-            if (field.fieldId !in visibleFieldIds) return@forEach
+            if (field.fieldId !in visibleFieldIds || field.fieldId in excludedFieldIds) return@forEach
             val value = current[field.fieldId]
             if (field.fieldId in invalidValueFields) return@forEach
             if (field.required && empty(value)) issues += FormSessionIssue(field.fieldId, "REQUIRED")
@@ -206,8 +207,18 @@ object FormValidationEngine {
         if (values.size > MAX_VALIDATION_VALUES) {
             return FormIndividualValidationResult.Rejected(listOf("TOO_MANY_VALIDATION_VALUES"))
         }
-        // Individual validation deliberately excludes cross-field relational rules.
-        val validation = validateInternal(definition, values, sectionId, includeRelationalRules = false)
+        // Access is resolved by the owning module. Denied/unavailable fields are excluded
+        // from value parsing and field rules, not merely hidden after diagnostics are produced.
+        val excludedFieldIds = accessStates
+            .filterValues { it != FormFieldAccessState.GRANTED }
+            .keys
+        val validation = validateInternal(
+            definition,
+            values,
+            sectionId,
+            includeRelationalRules = false,
+            excludedFieldIds = excludedFieldIds
+        )
         return when (validation) {
             is FormValidationResult.Rejected ->
                 FormIndividualValidationResult.Rejected(validation.reasons)
@@ -217,7 +228,10 @@ object FormValidationEngine {
                 val results = definition.fields.asSequence()
                     .filter { sectionId == null || it.sectionId == sectionId }
                     .map { field ->
-                        val fieldIssues = issuesByField[field.fieldId].orEmpty()
+                        val externallyUnavailable = accessStates[field.fieldId] == FormFieldAccessState.DENIED ||
+                            accessStates[field.fieldId] == FormFieldAccessState.UNAVAILABLE
+                        val fieldIssues = if (externallyUnavailable) emptyList()
+                            else issuesByField[field.fieldId].orEmpty()
                         val state = when {
                             field.fieldId !in visible -> FormFieldValidationState.NOT_APPLICABLE
                             accessStates[field.fieldId] == FormFieldAccessState.DENIED ->
