@@ -449,6 +449,123 @@ class ApprovalRepositoryInstrumentedTest {
     }
 
     @Test
+    fun strictHumanApprovalCanBeReservedAndExecuted(): Unit = runBlocking {
+        val db = database()
+        try {
+            seedProposedAction(db)
+            val requiresApproval = ActionAuthorizationProvider { _, _ ->
+                AuthorizationDecision.RequiresApproval
+            }
+            val repository = ApprovalRepository(
+                db, authorizationProvider = requiresApproval
+            )
+            val submission = repository.submit(
+                mode = SubmissionMode.STRICT,
+                approvalId = "strict-human-approval",
+                actionId = "action-1",
+                actionVersion = 1L,
+                dataRevision = 1L,
+                purpose = "EXECUTE_TASK",
+                principalId = "test-owner",
+                scopeId = "test-scope",
+                now = 20L,
+                expiresAt = 900L
+            )
+            assertEquals(SubmissionStatus.PENDING_APPROVAL, submission.status)
+            assertEquals(
+                ApprovalResult.APPROVED,
+                repository.approve("strict-human-approval", 30L)
+            )
+
+            val strictHumanRequest = RevalidationRequest(
+                approvalId = "strict-human-approval",
+                actionId = "action-1",
+                actionVersion = 1L,
+                dataRevision = 1L,
+                purpose = "EXECUTE_TASK",
+                nowEpochMillis = 40L,
+                permissionGranted = false,
+                hasConflict = true,
+                mode = SubmissionMode.STRICT,
+                authorizationEvidenceId = null,
+                principalId = "test-owner",
+                scopeId = "test-scope"
+            )
+            val execution = ExecutionRequest(
+                "execution-strict-human",
+                "key-strict-human",
+                "correlation-strict-human",
+                strictHumanRequest,
+                "test.action.recovery"
+            )
+
+            assertEquals(
+                RevalidationResult.READY,
+                repository.revalidate(strictHumanRequest)
+            )
+            assertEquals(
+                ApprovalResult.RESERVED,
+                repository.reserveForExecution(execution)
+            )
+            assertEquals(
+                ApprovalStatus.CONSUMED.name,
+                db.actionApprovalDao().get("strict-human-approval")?.status
+            )
+            assertEquals(
+                ActionState.EXECUTING.name,
+                db.actionStateDao().get("action-1")?.state
+            )
+            assertEquals(
+                "strict-human-approval",
+                db.executionAttemptDao()
+                    .getByExecutionId("execution-strict-human")?.approvalId
+            )
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun strictHumanApprovalStillBlocksTechnicalDenialAndConflict(): Unit = runBlocking {
+        for (decision in listOf(
+            AuthorizationDecision.Denied,
+            AuthorizationDecision.Conflict
+        )) {
+            val db = database()
+            try {
+                seedProposedAction(db)
+                val provider = ActionAuthorizationProvider { _, _ -> decision }
+                val repository = ApprovalRepository(
+                    db, authorizationProvider = provider
+                )
+                val submission = repository.submit(
+                    mode = SubmissionMode.STRICT,
+                    approvalId = "strict-blocked",
+                    actionId = "action-1",
+                    actionVersion = 1L,
+                    dataRevision = 1L,
+                    purpose = "EXECUTE_TASK",
+                    principalId = "test-owner",
+                    scopeId = "test-scope",
+                    now = 20L,
+                    expiresAt = 900L
+                )
+                assertEquals(
+                    if (decision == AuthorizationDecision.Denied)
+                        SubmissionStatus.BLOCKED else SubmissionStatus.CONFLICT,
+                    submission.status
+                )
+                assertEquals(
+                    ActionState.PROPOSED.name,
+                    db.actionStateDao().get("action-1")?.state
+                )
+            } finally {
+                db.close()
+            }
+        }
+    }
+
+    @Test
     fun approvalModeAlwaysCreatesPendingEvenWhenPolicyCouldAuthorize(): Unit = runBlocking {
         val db = database()
         try {
