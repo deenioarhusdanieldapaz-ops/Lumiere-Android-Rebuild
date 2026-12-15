@@ -5,11 +5,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import app.lumiere.lifemanager.ui.theme.LumiereColors
 import app.lumiere.lifemanager.ui.theme.LumiereSpacing
@@ -60,6 +64,8 @@ fun LumiereFormDraftStatus(
     onDiscardDraft: ((String) -> Unit)? = null
 ) {
     if (state == FormDraftPresentationState.Hidden) return
+    val recovery = state as? FormDraftPresentationState.RecoveryAvailable
+    val (confirmDiscard, setConfirmDiscard) = remember(state) { mutableStateOf(false) }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -109,7 +115,7 @@ fun LumiereFormDraftStatus(
                         }
                         if (onDiscardDraft != null) {
                             Button(
-                                onClick = { onDiscardDraft(state.draftId) },
+                                onClick = { setConfirmDiscard(true) },
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text("Descartar")
@@ -121,5 +127,28 @@ fun LumiereFormDraftStatus(
                 else -> Unit
             }
         }
+    }
+
+    if (confirmDiscard && recovery != null && onDiscardDraft != null) {
+        AlertDialog(
+            onDismissRequest = { setConfirmDiscard(false) },
+            title = { Text("Descartar rascunho?") },
+            text = { Text("Esta ação elimina o rascunho guardado. Não altera nenhum registo oficial.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        setConfirmDiscard(false)
+                        onDiscardDraft(recovery.draftId)
+                    }
+                ) {
+                    Text("Descartar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { setConfirmDiscard(false) }) {
+                    Text("Cancelar")
+                }
+            }
+        )
     }
 }
