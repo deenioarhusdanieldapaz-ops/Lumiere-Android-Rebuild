@@ -190,6 +190,82 @@ class ApprovalRepositoryInstrumentedTest {
     }
 
     @Test
+    fun concurrentStrictReservationsCannotConsumePolicyAuthorizationTwice(): Unit = runBlocking {
+        val db = database()
+        try {
+            seedProposedAction(db)
+            val repository = repository(db)
+            val submission = repository.submit(
+                mode = SubmissionMode.STRICT,
+                approvalId = "unused-pending-id",
+                actionId = "action-1",
+                actionVersion = 1L,
+                dataRevision = 1L,
+                purpose = "EXECUTE_TASK",
+                principalId = "test-owner",
+                scopeId = "test-scope",
+                now = 20L,
+                expiresAt = 900L
+            )
+            assertEquals(
+                SubmissionStatus.AUTOMATICALLY_AUTHORIZED,
+                submission.status
+            )
+            val evidenceId = requireNotNull(submission.authorizationEvidenceId)
+            val strictRequest = RevalidationRequest(
+                approvalId = evidenceId,
+                actionId = "action-1",
+                actionVersion = 1L,
+                dataRevision = 1L,
+                purpose = "EXECUTE_TASK",
+                nowEpochMillis = 30L,
+                mode = SubmissionMode.STRICT,
+                authorizationEvidenceId = evidenceId,
+                principalId = "test-owner",
+                scopeId = "test-scope"
+            )
+            val execution = ExecutionRequest(
+                "execution-strict-race",
+                "key-strict-race",
+                "correlation-strict-race",
+                strictRequest,
+                "test.action.recovery"
+            )
+
+            val first = async(Dispatchers.IO) {
+                repository.reserveForExecution(execution)
+            }
+            val second = async(Dispatchers.IO) {
+                repository.reserveForExecution(execution)
+            }
+            val results = listOf(first.await(), second.await())
+
+            assertEquals(
+                1,
+                results.count { it == ApprovalResult.RESERVED }
+            )
+            assertTrue(
+                results.all {
+                    it == ApprovalResult.RESERVED ||
+                    it == ApprovalResult.CONSUMED ||
+                    it == ApprovalResult.NOT_READY
+                }
+            )
+            assertEquals(
+                ApprovalStatus.POLICY_CONSUMED.name,
+                db.actionApprovalDao().get(evidenceId)?.status
+            )
+            assertEquals(
+                1,
+                db.executionAttemptDao().getByExecutionId("execution-strict-race")
+                    .let { if (it == null) 0 else 1 }
+            )
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun expiredPendingApprovalCannotBeApproved(): Unit = runBlocking {
         val db = database()
         try {
