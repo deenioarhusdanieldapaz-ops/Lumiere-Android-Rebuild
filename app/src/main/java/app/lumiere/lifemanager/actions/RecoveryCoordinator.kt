@@ -149,6 +149,22 @@ class RecoveryCoordinator(
             "RECOVERY_CLAIM_LOST_OR_LEASE_ACTIVE"
         )
 
+        val authorizationOrigin = database.actionApprovalDao()
+            .get(claimed.approvalId)?.status
+        if (
+            authorizationOrigin != ApprovalStatus.CONSUMED.name &&
+            authorizationOrigin != ApprovalStatus.POLICY_CONSUMED.name
+        ) {
+            return@withLock persistStatus(
+                database,
+                claimed,
+                RecoveryStatus.MANUAL_INTERVENTION,
+                RecoveryDecision.MANUAL_INTERVENTION,
+                nowEpochMillis,
+                "AUTHORIZATION_ORIGIN_UNKNOWN"
+            )
+        }
+
         val handler = handlersByKey[claimed.recoveryHandlerKey]
             ?: return@withLock persistStatus(
                 database,
