@@ -60,7 +60,7 @@ object FormValidationEngine {
             if (!bounded(value)) {
                 issues += FormSessionIssue(id, "VALUE_OUT_OF_BOUNDS")
                 invalidValueFields += id
-            } else if (value != null && !accepts(field.type, value)) {
+            } else if (value != null && !FormFieldValueCompatibility.accepts(field.type, value)) {
                 issues += FormSessionIssue(id, "VALUE_TYPE_MISMATCH")
                 invalidValueFields += id
             } else if (value is FormValue.Selection &&
@@ -331,28 +331,6 @@ object FormValidationEngine {
         is FormValue.Selection -> value.selectedIds.isEmpty()
         is FormValue.Reference -> value.referenceId.isBlank()
         else -> false
-    }
-
-    private fun accepts(type: FormFieldType, value: FormValue): Boolean = when (type) {
-        FormFieldType.INTEGER, FormFieldType.ORDER -> value is FormValue.Integer
-        FormFieldType.DECIMAL, FormFieldType.CURRENCY, FormFieldType.PERCENTAGE,
-        FormFieldType.QUANTITY, FormFieldType.FINANCIAL -> value is FormValue.Decimal
-        FormFieldType.TOGGLE, FormFieldType.CHECKBOX -> value is FormValue.BooleanValue
-        FormFieldType.DATE -> value is FormValue.DateValue && runCatching { LocalDate.parse(value.isoDate) }.isSuccess
-        FormFieldType.TIME -> value is FormValue.TimeValue && runCatching { LocalTime.parse(value.isoTime) }.isSuccess
-        FormFieldType.DATE_TIME -> value is FormValue.DateTimeValue &&
-            runCatching { OffsetDateTime.parse(value.isoDateTime) }.isSuccess
-        FormFieldType.DATE_TIME_INTERVAL -> value is FormValue.DateTimeIntervalValue &&
-            runCatching { OffsetDateTime.parse(value.start).isBefore(OffsetDateTime.parse(value.end)) }.getOrDefault(false)
-        FormFieldType.DURATION -> value is FormValue.DurationValue &&
-            value.seconds >= 0 && value.nanos in 0..999_999_999
-        FormFieldType.FREQUENCY -> value is FormValue.FrequencyValue && value.intervalCount > 0
-        FormFieldType.SINGLE_SELECTION, FormFieldType.MULTI_SELECTION, FormFieldType.SEARCHABLE_LIST,
-        FormFieldType.EXCLUSIVE_OPTIONS, FormFieldType.PRIORITY, FormFieldType.STATE,
-        FormFieldType.CATEGORY, FormFieldType.TAGS -> value is FormValue.Selection
-        FormFieldType.ATTACHMENT, FormFieldType.IMAGE, FormFieldType.DOCUMENT, FormFieldType.LOCATION,
-        FormFieldType.CONTACT, FormFieldType.RELATION, FormFieldType.REFERENCE -> value is FormValue.Reference
-        else -> value is FormValue.Text
     }
 
     private fun bounded(value: FormValue?): Boolean = when (value) {

@@ -373,7 +373,7 @@ object FormDefinitionValidator {
                     !validId(key) || value.isBlank() || value.codePointCount(0, value.length) > 256
                 }
             ) errors += "INVALID_FORMATTING_ATTRIBUTES"
-            if (field.initialValue != null && !accepts(field.type, field.initialValue)) {
+            if (field.initialValue != null && !FormFieldValueCompatibility.accepts(field.type, field.initialValue)) {
                 errors += "INITIAL_VALUE_TYPE_MISMATCH"
             }
             when (val initial = field.initialValue) {
@@ -643,38 +643,6 @@ object FormDefinitionValidator {
         }
     }
 
-    private fun accepts(type: FormFieldType, value: FormValue): Boolean = when (type) {
-        FormFieldType.INTEGER, FormFieldType.ORDER -> value is FormValue.Integer
-        FormFieldType.DECIMAL, FormFieldType.CURRENCY, FormFieldType.PERCENTAGE,
-        FormFieldType.QUANTITY, FormFieldType.FINANCIAL -> value is FormValue.Decimal
-        FormFieldType.TOGGLE, FormFieldType.CHECKBOX -> value is FormValue.BooleanValue
-        FormFieldType.DATE -> value is FormValue.DateValue &&
-            runCatching { LocalDate.parse(value.isoDate) }.isSuccess
-        FormFieldType.TIME -> value is FormValue.TimeValue &&
-            runCatching { LocalTime.parse(value.isoTime) }.isSuccess
-        FormFieldType.DATE_TIME -> value is FormValue.DateTimeValue &&
-            runCatching { OffsetDateTime.parse(value.isoDateTime) }.isSuccess
-        FormFieldType.DATE_TIME_INTERVAL -> value is FormValue.DateTimeIntervalValue &&
-            runCatching {
-                OffsetDateTime.parse(value.start).isBefore(OffsetDateTime.parse(value.end))
-            }.getOrDefault(false)
-        FormFieldType.DURATION -> value is FormValue.DurationValue &&
-            value.seconds >= 0 && value.nanos in 0..999_999_999
-        FormFieldType.FREQUENCY -> value is FormValue.FrequencyValue &&
-            value.intervalCount > 0
-        FormFieldType.SINGLE_SELECTION, FormFieldType.MULTI_SELECTION,
-        FormFieldType.SEARCHABLE_LIST, FormFieldType.EXCLUSIVE_OPTIONS,
-        FormFieldType.PRIORITY, FormFieldType.STATE, FormFieldType.CATEGORY,
-        FormFieldType.TAGS -> value is FormValue.Selection
-        FormFieldType.ATTACHMENT, FormFieldType.IMAGE, FormFieldType.DOCUMENT,
-        FormFieldType.LOCATION, FormFieldType.CONTACT, FormFieldType.RELATION,
-        FormFieldType.REFERENCE -> value is FormValue.Reference &&
-            FORM_STABLE_ID.matches(value.providerId) &&
-            FORM_STABLE_ID.matches(value.referenceType) &&
-            value.referenceId.isNotBlank() &&
-            value.referenceId.codePointCount(0, value.referenceId.length) <= 256
-        else -> value is FormValue.Text
-    }
 }
 
 /** Result of deterministic presentation-mode selection; rejection never mutates the definition. */

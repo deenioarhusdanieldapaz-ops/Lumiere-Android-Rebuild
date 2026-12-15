@@ -638,4 +638,17 @@ class FormDefinitionContractTest {
         )
         assertTrue(names.containsAll(required))
     }
+    @Test
+    fun rejectsMalformedInitialReferenceThroughSharedTypeCompatibility() {
+        val field = definition().fields.single().copy(
+            fieldId = "attachment",
+            type = FormFieldType.ATTACHMENT,
+            initialValue = FormValue.Reference(
+                providerId = "invalid provider",
+                referenceId = "file-1",
+                referenceType = "document"
+            )
+        )
+        assertInvalid(definition(listOf(field)), "INITIAL_VALUE_TYPE_MISMATCH")
+    }
 }

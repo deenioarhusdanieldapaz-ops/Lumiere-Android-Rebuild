@@ -424,4 +424,19 @@ class FormValidationEngineTest {
         assertEquals(FormSessionStatus.READY_TO_SUBMIT, result.session.status)
         assertTrue(result.issues.isEmpty())
     }
+    @Test
+    fun rejectsMalformedReferenceValuesUsingSameCompatibilityContractAsDefinitions() {
+        val form = definition(listOf(field("attachment", FormFieldType.ATTACHMENT)))
+        val result = issues(FormValidationEngine.validate(
+            form,
+            mapOf(
+                "attachment" to FormValue.Reference(
+                    providerId = "invalid provider",
+                    referenceId = "file-1",
+                    referenceType = "document"
+                )
+            )
+        ))
+        assertEquals("VALUE_TYPE_MISMATCH", result.single().code)
+    }
 }
