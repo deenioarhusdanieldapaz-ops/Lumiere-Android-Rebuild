@@ -159,7 +159,12 @@ class FormDefinitionContractTest {
             base.copy(fieldId = "time", type = FormFieldType.TIME, initialValue = FormValue.TimeValue("09:30:00")),
             base.copy(fieldId = "datetime", type = FormFieldType.DATE_TIME, initialValue = FormValue.DateTimeValue("2026-12-12T09:30:00Z")),
             base.copy(fieldId = "interval", type = FormFieldType.DATE_TIME_INTERVAL, initialValue = FormValue.DateTimeIntervalValue("2026-12-12T09:00:00Z", "2026-12-12T10:00:00Z")),
-            base.copy(fieldId = "duration", type = FormFieldType.DURATION, initialValue = FormValue.DurationValue(3600)),
+            base.copy(
+                fieldId = "duration",
+                type = FormFieldType.DURATION,
+                initialValue = FormValue.DurationValue(3600),
+                semantics = FormFieldSemantics(unitId = "second", decimalScale = 0)
+            ),
             base.copy(fieldId = "frequency", type = FormFieldType.FREQUENCY, initialValue = FormValue.FrequencyValue(2, app.lumiere.lifemanager.forms.domain.FormFrequencyUnit.WEEK))
         )
         assertEquals(FormContractValidation.Valid, FormDefinitionValidator.validate(definition(temporalFields)))
@@ -172,6 +177,16 @@ class FormDefinitionContractTest {
             initialValue = FormValue.DateValue("12/12/2026")
         )
         assertInvalid(definition(listOf(field)), "INITIAL_VALUE_TYPE_MISMATCH")
+    }
+
+    @Test
+    fun rejectsDuplicateInitialSelectionIdentifiers() {
+        val field = definition().fields.single().copy(
+            type = FormFieldType.MULTI_SELECTION,
+            initialValue = FormValue.Selection(listOf("same", "same")),
+            formatting = FormFieldFormatting(options = listOf(FormOption("same", "Mesmo")))
+        )
+        assertInvalid(definition(listOf(field)), "INVALID_INITIAL_SELECTION_IDS")
     }
 
     @Test

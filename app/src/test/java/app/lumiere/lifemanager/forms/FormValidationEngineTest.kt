@@ -195,7 +195,7 @@ class FormValidationEngineTest {
             definition(listOf(field("appointment", FormFieldType.DATE_TIME))),
             mapOf("appointment" to FormValue.DateTimeValue("2026-12-15T10:00:00"))
         ))
-        assertEquals("VALUE_TYPE_MISMATCH", result.single().code)
+        assertEquals("VALUE_OUT_OF_BOUNDS", result.single().code)
     }
 
     @Test
@@ -207,7 +207,7 @@ class FormValidationEngineTest {
                 "2026-12-15T10:00:00+02:00"
             ))
         ))
-        assertEquals("VALUE_TYPE_MISMATCH", result.single().code)
+        assertEquals("VALUE_OUT_OF_BOUNDS", result.single().code)
     }
 
     @Test

@@ -359,7 +359,7 @@ object FormValidationEngine {
         is FormValue.DurationValue -> value.seconds >= 0 && value.nanos in 0..999_999_999
         is FormValue.FrequencyValue -> value.intervalCount > 0
         is FormValue.Selection -> value.selectedIds.size <= MAX_VALIDATION_SELECTIONS &&
-            value.selectedIds.all(VALIDATION_VALUE_ID::matches) && value.selectedIds.distinct().size == value.selectedIds.size
+            value.selectedIds.all(VALIDATION_VALUE_ID::matches)
         is FormValue.Reference -> value.referenceId.length <= 256
     }
 }

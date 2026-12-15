@@ -539,6 +539,7 @@ object FormDefinitionValidator {
                     if (initial.exactValue.length > MAX_DECIMAL_LENGTH) errors += "INITIAL_DECIMAL_TOO_LONG"
                 is FormValue.Selection -> {
                     if (initial.selectedIds.size > MAX_OPTIONS ||
+                        initial.selectedIds.distinct().size != initial.selectedIds.size ||
                         initial.selectedIds.any { !FORM_STABLE_ID.matches(it) }
                     ) errors += "INVALID_INITIAL_SELECTION_IDS"
                 }
