@@ -396,9 +396,12 @@ class ApprovalRepository(
                     ?: return@withTransaction ApprovalResult.NOT_FOUND
                 val action = actions.get(revalidation.actionId)
                     ?: return@withTransaction ApprovalResult.NOT_FOUND
-                val expectedState = if (revalidation.mode == SubmissionMode.STRICT)
+                val strictPolicyAuthorization =
+                    revalidation.mode == SubmissionMode.STRICT &&
+                        revalidation.authorizationEvidenceId != null
+                val expectedState = if (strictPolicyAuthorization)
                     ActionState.PROPOSED else ActionState.APPROVED
-                val expectedApproval = if (revalidation.mode == SubmissionMode.STRICT)
+                val expectedApproval = if (strictPolicyAuthorization)
                     ApprovalStatus.POLICY_AUTHORIZED else ApprovalStatus.APPROVED
 
                 check(transitionAction(
@@ -406,7 +409,7 @@ class ApprovalRepository(
                     revalidation.nowEpochMillis, "EXECUTION_RESERVED",
                     allowStrictExecution = revalidation.mode == SubmissionMode.STRICT
                 )) { "Não foi possível reservar a ação." }
-                val consumedStatus = if (revalidation.mode == SubmissionMode.STRICT)
+                val consumedStatus = if (strictPolicyAuthorization)
                     ApprovalStatus.POLICY_CONSUMED else ApprovalStatus.CONSUMED
                 check(transitionApproval(
                     revalidation.approvalId, expectedApproval,
@@ -455,14 +458,17 @@ class ApprovalRepository(
     ): RevalidationResult {
         val item = approvals.get(request.approvalId)
             ?: return RevalidationResult.NOT_FOUND
-        val expectedStatus = if (request.mode == SubmissionMode.STRICT)
+        val strictPolicyAuthorization =
+            request.mode == SubmissionMode.STRICT &&
+                request.authorizationEvidenceId != null
+        val expectedStatus = if (strictPolicyAuthorization)
             ApprovalStatus.POLICY_AUTHORIZED else ApprovalStatus.APPROVED
         if (item.status == ApprovalStatus.CONSUMED.name ||
             item.status == ApprovalStatus.POLICY_CONSUMED.name
         ) return RevalidationResult.CONSUMED
         if (item.status != expectedStatus.name)
             return RevalidationResult.NOT_APPROVED
-        if (request.mode == SubmissionMode.STRICT &&
+        if (strictPolicyAuthorization &&
             request.authorizationEvidenceId != item.approvalId
         ) return RevalidationResult.PERMISSION_DENIED
         if (item.actionId != request.actionId)
@@ -497,7 +503,7 @@ class ApprovalRepository(
             )) RevalidationResult.DATA_CHANGED else RevalidationResult.NOT_READY
         }
 
-        val expectedActionState = if (request.mode == SubmissionMode.STRICT)
+        val expectedActionState = if (strictPolicyAuthorization)
             ActionState.PROPOSED.name else ActionState.APPROVED.name
         if (action.state != expectedActionState)
             return RevalidationResult.NOT_READY
@@ -513,7 +519,7 @@ class ApprovalRepository(
                 ) {
                     RevalidationResult.PERMISSION_DENIED
                 } else if (
-                    request.mode == SubmissionMode.STRICT &&
+                    strictPolicyAuthorization &&
                     evidence.evidenceId != item.approvalId
                 ) {
                     RevalidationResult.PERMISSION_DENIED
@@ -521,7 +527,13 @@ class ApprovalRepository(
                     RevalidationResult.READY
                 }
             }
-            AuthorizationDecision.RequiresApproval -> RevalidationResult.NOT_APPROVED
+            // A decisão RequiresApproval só fica satisfeita depois de uma
+            // aprovação humana persistida e ainda válida. A política técnica
+            // é reavaliada acima e Denied/Conflict continuam sempre a bloquear.
+            AuthorizationDecision.RequiresApproval ->
+                if (item.status == ApprovalStatus.APPROVED.name &&
+                    action.state == ActionState.APPROVED.name
+                ) RevalidationResult.READY else RevalidationResult.NOT_APPROVED
             AuthorizationDecision.Denied -> RevalidationResult.PERMISSION_DENIED
             AuthorizationDecision.Conflict -> RevalidationResult.CONFLICT
         }
