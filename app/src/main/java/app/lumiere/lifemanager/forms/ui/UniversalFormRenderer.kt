@@ -97,58 +97,139 @@ fun LumiereUniversalFormRenderer(
             color = LumiereColors.Ivory
         )
 
-        orderedSections.forEach { section ->
-            val sectionFields = safeDefinition.fields.filter {
-                it.sectionId == section.sectionId && it.fieldId in visibleFieldIds
-            }
-            if (sectionFields.isNotEmpty()) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = LumiereColors.Surface,
-                    shape = MaterialTheme.shapes.medium
-                ) {
-                    Column(
-                        modifier = Modifier.padding(LumiereSpacing.lg),
-                        verticalArrangement = Arrangement.spacedBy(LumiereSpacing.md)
+        when (session.mode) {
+            app.lumiere.lifemanager.forms.domain.FormMode.QUICK -> {
+                // QUICK is deliberately compact and only accepts definitions already
+                // constrained to one simple section by FormModeSelector.
+                val section = orderedSections.singleOrNull()
+                if (section == null) {
+                    LumiereErrorState(
+                        message = "QUICK_MODE_SECTION_CONTRACT_INVALID"
+                    )
+                } else {
+                    val fields = safeDefinition.fields.filter {
+                        it.sectionId == section.sectionId && it.fieldId in visibleFieldIds
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = LumiereColors.Surface,
+                        shape = MaterialTheme.shapes.large
                     ) {
-                        Text(
-                            text = section.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = LumiereColors.Gold
-                        )
-                        section.description?.let {
+                        Column(
+                            modifier = Modifier.padding(LumiereSpacing.md),
+                            verticalArrangement = Arrangement.spacedBy(LumiereSpacing.md)
+                        ) {
                             Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = LumiereColors.MutedIvory
+                                text = section.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = LumiereColors.Gold
                             )
-                        }
-                        sectionFields.forEach { field ->
-                            val fieldIssues = session.issues
-                                .filter { it.fieldId == field.fieldId }
-                                .map { it.code }
-                            LumiereFormFieldRenderer(
-                                field = field,
-                                value = session.values[field.fieldId],
-                                issueCodes = fieldIssues,
-                                enabled = editable,
-                                onValueChange = { value ->
-                                    onValueChange(field.fieldId, value)
-                                },
-                                onAddAttachment = { onAddAttachment(field.fieldId) }
+                            section.description?.let {
+                                Text(
+                                    text = it,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LumiereColors.MutedIvory
+                                )
+                            }
+                            LumiereFormSectionFields(
+                                fields = fields,
+                                session = session,
+                                editable = editable,
+                                onValueChange = onValueChange,
+                                onAddAttachment = onAddAttachment
                             )
+                            if (fields.isEmpty()) {
+                                LumiereEmptyState(
+                                    title = "Nenhum campo disponível",
+                                    description = "Não existem campos visíveis nesta operação."
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
 
-        if (visibleFieldIds.isEmpty()) {
-            LumiereEmptyState(
-                title = "Nenhum campo disponível",
-                description = "Os campos deste formulário ainda não estão visíveis."
-            )
+            app.lumiere.lifemanager.forms.domain.FormMode.FULL -> {
+                // FULL is a single-page form: every visible section stays in the
+                // same vertical document, without step navigation or hidden values.
+                orderedSections.forEach { section ->
+                    val fields = safeDefinition.fields.filter {
+                        it.sectionId == section.sectionId && it.fieldId in visibleFieldIds
+                    }
+                    if (fields.isNotEmpty()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = LumiereColors.Surface,
+                            shape = MaterialTheme.shapes.medium
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(LumiereSpacing.lg),
+                                verticalArrangement = Arrangement.spacedBy(LumiereSpacing.md)
+                            ) {
+                                Text(
+                                    text = section.title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = LumiereColors.Gold
+                                )
+                                section.description?.let {
+                                    Text(
+                                        text = it,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = LumiereColors.MutedIvory
+                                    )
+                                }
+                                LumiereFormSectionFields(
+                                    fields = fields,
+                                    session = session,
+                                    editable = editable,
+                                    onValueChange = onValueChange,
+                                    onAddAttachment = onAddAttachment
+                                )
+                            }
+                        }
+                    }
+                }
+                if (visibleFieldIds.isEmpty()) {
+                    LumiereEmptyState(
+                        title = "Nenhum campo disponível",
+                        description = "Os campos deste formulário ainda não estão visíveis."
+                    )
+                }
+            }
+
+            app.lumiere.lifemanager.forms.domain.FormMode.MULTI_STEP -> {
+                // Implemented in the dedicated MULTI_STEP substep; never silently
+                // render a multi-step session as QUICK or FULL.
+                LumiereAlertMessage(
+                    title = "Formulário por etapas",
+                    message = "A navegação por etapas será ativada na etapa própria."
+                )
+            }
         }
+    }
+}
+
+ 
+@Composable
+private fun LumiereFormSectionFields(
+    fields: List<FormFieldDefinition>,
+    session: FormSessionSnapshot,
+    editable: Boolean,
+    onValueChange: (fieldId: String, value: FormValue?) -> Unit,
+    onAddAttachment: (fieldId: String) -> Unit
+) {
+    fields.forEach { field ->
+        val fieldIssues = session.issues
+            .filter { it.fieldId == field.fieldId }
+            .map { it.code }
+        LumiereFormFieldRenderer(
+            field = field,
+            value = session.values[field.fieldId],
+            issueCodes = fieldIssues,
+            enabled = editable,
+            onValueChange = { value -> onValueChange(field.fieldId, value) },
+            onAddAttachment = { onAddAttachment(field.fieldId) }
+        )
     }
 }
 
