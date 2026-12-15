@@ -335,11 +335,7 @@ object FormValidationEngine {
         FormFieldType.DOCUMENT,
         FormFieldType.PERSONAL_DOCUMENT
     )
-    private val FORM_MIME_TYPE = Regex("[A-Za-z0-9!#    /** Runs validation through the existing reducer and its official session states. */
-    fun validateSession(
-^_.+-]{1,64}/[A-Za-z0-9!#    /** Runs validation through the existing reducer and its official session states. */
-    fun validateSession(
-^_.+-]{1,64}")
+    private val FORM_MIME_TYPE = Regex("[A-Za-z0-9!#&^_.+-]{1,64}/[A-Za-z0-9!#&^_.+-]{1,64}")
     private val FORM_SHA256 = Regex("[A-Fa-f0-9]{64}")
 
     /** Runs validation through the existing reducer and its official session states. */
