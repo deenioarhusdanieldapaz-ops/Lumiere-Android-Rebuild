@@ -852,7 +852,7 @@ object FormDefinitionValidator {
             FormValidationCode.MIN_VALUE, FormValidationCode.MAX_VALUE ->
                 runCatching { BigDecimal(value) }.isSuccess
             FormValidationCode.PATTERN ->
-                value.length <= 256 && runCatching { Regex(value) }.isSuccess
+                isSafeFormValidationPattern(value)
             FormValidationCode.DATE_NOT_BEFORE, FormValidationCode.DATE_NOT_AFTER ->
                 runCatching { LocalDate.parse(value) }.isSuccess
         }
