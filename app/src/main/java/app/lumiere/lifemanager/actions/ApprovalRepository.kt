@@ -435,7 +435,9 @@ class ApprovalRepository(
                     )
                 )
 
-                val evidence = (decision as AuthorizationDecision.Authorized).evidence
+                val evidence =
+                    (decision as? AuthorizationDecision.Authorized)?.evidence
+                val policyAuthorized = strictPolicyAuthorization && evidence != null
                 ActionAuditRecorder.record(
                     database, revalidation.actionId, "EXECUTION_RESERVED",
                     revalidation.nowEpochMillis,
@@ -444,9 +446,13 @@ class ApprovalRepository(
                     correlationId = request.correlationId,
                     fromState = expectedState.name,
                     toState = ActionState.EXECUTING.name,
-                    reasonCode = if (revalidation.mode == SubmissionMode.STRICT)
+                    reasonCode = if (policyAuthorized)
                         "STRICT_POLICY_RESERVED" else "HUMAN_APPROVAL_RESERVED",
-                    details = "origin=${revalidation.mode};policyId=${evidence.policyId};policyVersion=${evidence.policyVersion};evidenceId=${evidence.evidenceId}"
+                    details = if (policyAuthorized) {
+                        "origin=STRICT_POLICY;policyId=${evidence!!.policyId};policyVersion=${evidence.policyVersion};evidenceId=${evidence.evidenceId}"
+                    } else {
+                        "origin=HUMAN_APPROVAL;approvalId=${revalidation.approvalId}"
+                    }
                 )
                 ApprovalResult.RESERVED
             }
