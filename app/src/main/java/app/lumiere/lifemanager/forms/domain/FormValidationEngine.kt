@@ -217,21 +217,16 @@ object FormValidationEngine {
                 val results = definition.fields.asSequence()
                     .filter { sectionId == null || it.sectionId == sectionId }
                     .map { field ->
-                        val access = accessStates[field.fieldId] ?: FormFieldAccessState.GRANTED
-                        val fieldIssues = if (access == FormFieldAccessState.GRANTED) {
-                            issuesByField[field.fieldId].orEmpty()
-                        } else {
-                            emptyList()
-                        }
+                        val fieldIssues = issuesByField[field.fieldId].orEmpty()
                         val state = when {
                             field.fieldId !in visible -> FormFieldValidationState.NOT_APPLICABLE
-                            access == FormFieldAccessState.DENIED ->
+                            accessStates[field.fieldId] == FormFieldAccessState.DENIED ->
                                 FormFieldValidationState.ACCESS_DENIED
-                            access == FormFieldAccessState.UNAVAILABLE ->
+                            accessStates[field.fieldId] == FormFieldAccessState.UNAVAILABLE ->
                                 FormFieldValidationState.UNAVAILABLE
                             fieldIssues.any { it.code == "VALIDATION_UNAVAILABLE" } ->
                                 FormFieldValidationState.UNAVAILABLE
-                            fieldIssues.isNotEmpty() ->
+                            fieldIssues.isNotEmpty() && accessStates[field.fieldId] != FormFieldAccessState.DENIED ->
                                 FormFieldValidationState.INVALID
                             else -> FormFieldValidationState.VALID
                         }

@@ -660,4 +660,62 @@ class FormValidationEngineTest {
         ))
         assertEquals("VALUE_TYPE_MISMATCH", result.single().code)
     }
+
+    @Test
+    fun individualValidationDoesNotRunRelationalRules() {
+        val form = definition(
+            listOf(field("start", FormFieldType.DATE), field("end", FormFieldType.DATE)),
+            relational = listOf(FormRelationalRule(
+                ruleId = "date.order",
+                sourceFieldId = "start",
+                operator = FormRelationalOperator.LESS_THAN,
+                targetFieldId = "end",
+                code = "DATE_ORDER"
+            ))
+        )
+        val result = FormValidationEngine.validateIndividual(form, mapOf(
+            "start" to FormValue.DateValue("2026-12-20"),
+            "end" to FormValue.DateValue("2026-12-10")
+        )) as FormIndividualValidationResult.Completed
+
+        assertTrue(result.fields.all { it.state == FormFieldValidationState.VALID })
+        assertTrue(result.fields.all { it.issues.isEmpty() })
+    }
+
+    @Test
+    fun individualValidationConsumesExplicitAccessOutcomesWithoutInventingPermission() {
+        val form = definition(listOf(
+            field("secret", required = true),
+            field("remote", required = true),
+            field("ordinary", required = true)
+        ))
+        val result = FormValidationEngine.validateIndividual(
+            form,
+            emptyMap(),
+            accessStates = mapOf(
+                "secret" to app.lumiere.lifemanager.forms.domain.FormFieldAccessState.DENIED,
+                "remote" to app.lumiere.lifemanager.forms.domain.FormFieldAccessState.UNAVAILABLE
+            )
+        ) as FormIndividualValidationResult.Completed
+
+        assertEquals(FormFieldValidationState.ACCESS_DENIED, result.fields[0].state)
+        assertTrue(result.fields[0].issues.isEmpty())
+        assertEquals(FormFieldValidationState.UNAVAILABLE, result.fields[1].state)
+        assertTrue(result.fields[1].issues.isEmpty())
+        assertEquals(FormFieldValidationState.INVALID, result.fields[2].state)
+        assertEquals("REQUIRED", result.fields[2].issues.single().code)
+    }
+
+    @Test
+    fun individualValidationRejectsAccessDecisionsForUnknownFields() {
+        val form = definition(listOf(field("name")))
+        val result = FormValidationEngine.validateIndividual(
+            form,
+            emptyMap(),
+            accessStates = mapOf(
+                "unknown" to app.lumiere.lifemanager.forms.domain.FormFieldAccessState.DENIED
+            )
+        )
+        assertTrue(result is FormIndividualValidationResult.Rejected)
+    }
 }
