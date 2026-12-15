@@ -265,7 +265,9 @@ object FormValidationEngine {
                     .map { field ->
                         val externallyUnavailable = accessStates[field.fieldId] == FormFieldAccessState.DENIED ||
                             accessStates[field.fieldId] == FormFieldAccessState.UNAVAILABLE
-                        val attachmentIssue = if (externallyUnavailable) null else attachmentIssue(
+                        val attachmentIssue = if (externallyUnavailable || field.fieldId !in visible) {
+                            null
+                        } else attachmentIssue(
                             field,
                             validationValues[field.fieldId],
                             attachmentPolicies[field.fieldId],
