@@ -31,12 +31,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.Surface
+import app.lumiere.lifemanager.forms.domain.FormFrequencyUnit
 import app.lumiere.lifemanager.forms.domain.FormOption
 import app.lumiere.lifemanager.forms.domain.FormValue
 import app.lumiere.lifemanager.ui.theme.LumiereSpacing
@@ -80,6 +86,76 @@ fun LumiereTextField(
     )
 }
 
+/**
+ * Safe Markdown-lite preview. Only **bold** and _italic_ spans are interpreted;
+ * HTML, scripts, links and embedded content remain literal text.
+ */
+internal fun buildSafeFormattedText(value: String): AnnotatedString = buildAnnotatedString {
+    var index = 0
+    while (index < value.length) {
+        val marker = when {
+            value.startsWith("**", index) -> "**"
+            value[index] == '_' -> "_"
+            else -> null
+        }
+        if (marker == null) {
+            append(value[index])
+            index += 1
+        } else {
+            val contentStart = index + marker.length
+            val closing = value.indexOf(marker, contentStart)
+            if (closing <= contentStart) {
+                append(marker)
+                index += marker.length
+            } else {
+                val style = if (marker == "**") {
+                    SpanStyle(fontWeight = FontWeight.Bold)
+                } else {
+                    SpanStyle(fontStyle = FontStyle.Italic)
+                }
+                pushStyle(style)
+                append(value.substring(contentStart, closing))
+                pop()
+                index = closing + marker.length
+            }
+        }
+    }
+}
+
+@Composable
+fun LumiereFormattedTextField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    errorMessage: String? = null,
+    supportingText: String? = null,
+    required: Boolean = false,
+    enabled: Boolean = true
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(LumiereSpacing.xs)) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(if (required) "$label *" else label) },
+            supportingText = {
+                val message = errorMessage ?: supportingText
+                    ?: "Use **negrito** e _itálico_. HTML e scripts são sempre texto literal."
+                Text(message)
+            },
+            isError = errorMessage != null,
+            singleLine = false,
+            enabled = enabled
+        )
+        Text("Pré-visualização", style = MaterialTheme.typography.labelMedium)
+        Text(
+            text = buildSafeFormattedText(value),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
 @Composable
 fun LumiereNumberField(
     label: String,
@@ -109,6 +185,89 @@ fun LumiereNumberField(
             else androidx.compose.ui.text.input.KeyboardType.Number
         )
     )
+}
+
+@Composable
+fun LumiereFrequencyField(
+    stateKey: String,
+    label: String,
+    value: FormValue?,
+    onValueChange: (FormValue?) -> Unit,
+    supportingText: String? = null,
+    errorMessage: String? = null,
+    required: Boolean = false,
+    enabled: Boolean = true
+) {
+    val frequency = value as? FormValue.FrequencyValue
+    val invalidDraft = value as? FormValue.Text
+    var countDraft by rememberSaveable(stateKey) {
+        mutableStateOf(frequency?.intervalCount?.toString() ?: invalidDraft?.value.orEmpty())
+    }
+    var unitDraft by rememberSaveable(stateKey) {
+        mutableStateOf(frequency?.unit?.name.orEmpty())
+    }
+    LaunchedEffect(value) {
+        when (value) {
+            is FormValue.FrequencyValue -> {
+                countDraft = value.intervalCount.toString()
+                unitDraft = value.unit.name
+            }
+            is FormValue.Text -> countDraft = value.value
+            null -> {
+                countDraft = ""
+                unitDraft = ""
+            }
+            else -> Unit
+        }
+    }
+    val count = countDraft.toIntOrNull()
+    val unit = runCatching { FormFrequencyUnit.valueOf(unitDraft) }.getOrNull()
+    val localError = when {
+        countDraft.isNotBlank() && (count == null || count <= 0) ->
+            "O intervalo deve ser um número inteiro positivo."
+        count != null && unit == null -> "Selecione a unidade do intervalo."
+        else -> null
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(LumiereSpacing.xs)) {
+        LumiereNumberField(
+            label = "$label (intervalo)",
+            value = countDraft,
+            onValueChange = { raw ->
+                countDraft = raw
+                val nextCount = raw.toIntOrNull()
+                val nextUnit = runCatching { FormFrequencyUnit.valueOf(unitDraft) }.getOrNull()
+                when {
+                    raw.isBlank() -> onValueChange(null)
+                    nextCount != null && nextCount > 0 && nextUnit != null ->
+                        onValueChange(FormValue.FrequencyValue(nextCount, nextUnit))
+                    else -> onValueChange(FormValue.Text(raw))
+                }
+            },
+            supportingText = errorMessage ?: localError ?: supportingText
+                ?: "Defina o intervalo e escolha explicitamente a unidade.",
+            required = required,
+            enabled = enabled
+        )
+        LumiereSingleSelectionField(
+            label = "Unidade do intervalo",
+            options = FormFrequencyUnit.values().map {
+                FormOption(it.name, it.name.lowercase().replaceFirstChar { char -> char.uppercase() })
+            },
+            selectedId = unitDraft.ifBlank { null },
+            onSelectionChange = { selected ->
+                unitDraft = selected
+                val nextCount = countDraft.toIntOrNull()
+                val nextUnit = runCatching { FormFrequencyUnit.valueOf(selected) }.getOrNull()
+                when {
+                    nextCount != null && nextCount > 0 && nextUnit != null ->
+                        onValueChange(FormValue.FrequencyValue(nextCount, nextUnit))
+                    countDraft.isBlank() -> onValueChange(null)
+                    else -> onValueChange(FormValue.Text(countDraft))
+                }
+            },
+            enabled = enabled
+        )
+    }
 }
 
 @Composable
@@ -181,8 +340,7 @@ fun LumiereDateTimeField(
         value = draft,
         onValueChange = { candidate ->
             draft = candidate
-            if (candidate.isBlank()) onValueChange("")
-            else if (runCatching { OffsetDateTime.parse(candidate) }.isSuccess) onValueChange(candidate)
+            onValueChange(candidate)
         },
         modifier = Modifier.fillMaxWidth(),
         label = { Text(label) },
@@ -210,16 +368,15 @@ fun LumiereDateTimeIntervalField(
     var startDraft by rememberSaveable(start, end) { mutableStateOf(start) }
     var endDraft by rememberSaveable(start, end) { mutableStateOf(end) }
     fun emitIfValid(candidateStart: String, candidateEnd: String) {
-        if (candidateStart.isBlank() && candidateEnd.isBlank()) {
-            onIntervalChange("", "")
-            return
-        }
-        val parsedStart = runCatching { OffsetDateTime.parse(candidateStart) }.getOrNull()
-        val parsedEnd = runCatching { OffsetDateTime.parse(candidateEnd) }.getOrNull()
-        if (parsedStart != null && parsedEnd != null && parsedStart.isBefore(parsedEnd)) {
-            onIntervalChange(candidateStart, candidateEnd)
-        }
+        if (candidateStart.isBlank() && candidateEnd.isBlank()) onIntervalChange("", "")
+        else onIntervalChange(candidateStart, candidateEnd)
     }
+    val parsedStart = runCatching { OffsetDateTime.parse(startDraft) }.getOrNull()
+    val parsedEnd = runCatching { OffsetDateTime.parse(endDraft) }.getOrNull()
+    val intervalValid = (startDraft.isBlank() && endDraft.isBlank()) ||
+        (parsedStart != null && parsedEnd != null && parsedStart.isBefore(parsedEnd))
+    val intervalMessage = errorMessage ?: if (intervalValid) null
+        else "Indique início e fim válidos; o início deve anteceder o fim."
     Column(verticalArrangement = Arrangement.spacedBy(LumiereSpacing.xs)) {
         Text(label, style = MaterialTheme.typography.titleSmall)
         OutlinedTextField(
@@ -228,8 +385,8 @@ fun LumiereDateTimeIntervalField(
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Início") },
             placeholder = { Text("AAAA-MM-DDTHH:mm:ss+02:00") },
-            isError = errorMessage != null,
-            supportingText = { if (errorMessage != null) Text(errorMessage) },
+            isError = intervalMessage != null,
+            supportingText = { if (intervalMessage != null) Text(intervalMessage) },
             singleLine = true,
             enabled = enabled
         )
@@ -239,8 +396,8 @@ fun LumiereDateTimeIntervalField(
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Fim") },
             placeholder = { Text("AAAA-MM-DDTHH:mm:ss+02:00") },
-            isError = errorMessage != null,
-            supportingText = { if (errorMessage != null) Text(errorMessage) },
+            isError = intervalMessage != null,
+            supportingText = { if (intervalMessage != null) Text(intervalMessage) },
             singleLine = true,
             enabled = enabled
         )
@@ -487,6 +644,77 @@ fun LumiereMultiSelectionField(
     }
 }
 
+data class LumiereSearchResult(
+    val providerId: String,
+    val referenceId: String,
+    val referenceType: String,
+    val label: String
+) {
+    init {
+        require(providerId.matches(Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")))
+        require(referenceType.matches(Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")))
+        require(referenceId.isNotBlank() && referenceId.length <= 256)
+        require(label.isNotBlank() && label.length <= 160)
+    }
+
+    fun toReference() = FormValue.Reference(providerId, referenceId, referenceType)
+}
+
+/**
+ * Search query is transient UI state; only a selected typed provider reference enters the form.
+ * The provider must authorize and filter results before supplying them to this component.
+ */
+@Composable
+fun LumiereSearchField(
+    stateKey: String,
+    label: String,
+    selectedReference: FormValue.Reference?,
+    results: List<LumiereSearchResult>,
+    onSearch: ((String) -> Unit)?,
+    onSelect: (FormValue.Reference) -> Unit,
+    onClearSelection: () -> Unit,
+    enabled: Boolean = true
+) {
+    var query by rememberSaveable(stateKey) { mutableStateOf("") }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(LumiereSpacing.xs)
+    ) {
+        Text(label, style = MaterialTheme.typography.titleSmall)
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Consulta") },
+            singleLine = true,
+            enabled = enabled && onSearch != null
+        )
+        if (onSearch != null) {
+            Button(
+                onClick = { onSearch(query.trim()) },
+                enabled = enabled && query.isNotBlank()
+            ) { Text("Pesquisar") }
+        } else {
+            Text(
+                "Fornecedor autorizado de pesquisa ainda não integrado.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+        if (selectedReference != null) {
+            Text("Referência selecionada.", style = MaterialTheme.typography.bodySmall)
+            Button(onClick = onClearSelection, enabled = enabled) { Text("Limpar seleção") }
+        }
+        results.take(20).forEach { result ->
+            Button(
+                onClick = { onSelect(result.toReference()) },
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(result.label) }
+        }
+    }
+}
+
 /**
  * Displays provider references only. File bytes, filesystem paths and URI secrets must stay
  * outside FormValue and outside this presentation component.
@@ -495,9 +723,10 @@ fun LumiereMultiSelectionField(
 fun LumiereAttachmentField(
     label: String,
     attachments: List<FormValue.Reference>,
-    onAddAttachment: () -> Unit,
+    onAddAttachment: (() -> Unit)?,
     onRemoveAttachment: (FormValue.Reference) -> Unit,
     modifier: Modifier = Modifier,
+    resourceLabel: String = "Anexo",
     enabled: Boolean = true
 ) {
     Column(
@@ -512,7 +741,7 @@ fun LumiereAttachmentField(
                 horizontalArrangement = Arrangement.spacedBy(LumiereSpacing.sm)
             ) {
                 Text(
-                    text = "Anexo ${index + 1} · ${attachment.referenceType}",
+                    text = "$resourceLabel ${index + 1} · selecionado",
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -522,8 +751,52 @@ fun LumiereAttachmentField(
                 ) { Text("Remover") }
             }
         }
-        Button(onClick = onAddAttachment, enabled = enabled) {
-            Text("Adicionar anexo")
+        if (onAddAttachment != null) {
+            Button(onClick = onAddAttachment, enabled = enabled) {
+                Text("Adicionar $resourceLabel")
+            }
+        } else {
+            Text(
+                "Fornecedor de $resourceLabel ainda não integrado.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+    }
+}
+
+@Composable
+fun LumiereReferenceField(
+    label: String,
+    reference: FormValue.Reference?,
+    referenceLabel: String,
+    onSelect: (() -> Unit)?,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(LumiereSpacing.xs)
+    ) {
+        Text(label, style = MaterialTheme.typography.titleSmall)
+        if (reference != null) {
+            Text(
+                "$referenceLabel selecionado",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Button(onClick = onClear, enabled = enabled) { Text("Limpar seleção") }
+        } else {
+            Text("Nenhuma referência selecionada.", style = MaterialTheme.typography.bodySmall)
+        }
+        if (onSelect != null) {
+            Button(onClick = onSelect, enabled = enabled) { Text("Selecionar $referenceLabel") }
+        } else {
+            Text(
+                "Fornecedor autorizado ainda não integrado.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
         }
     }
 }

@@ -52,6 +52,8 @@ class FormValidationEngineTest {
         semantics = when (type) {
             FormFieldType.CURRENCY, FormFieldType.FINANCIAL -> FormFieldSemantics(currencyCode = "MZN")
             FormFieldType.QUANTITY -> FormFieldSemantics(unitId = "unit", decimalScale = 3)
+            FormFieldType.PERCENTAGE -> FormFieldSemantics(decimalScale = 2)
+            FormFieldType.DURATION -> FormFieldSemantics(unitId = "second", decimalScale = 0)
             else -> FormFieldSemantics()
         }
     )
@@ -179,6 +181,36 @@ class FormValidationEngineTest {
     }
 
     @Test
+    fun durationRequiresWholeSecondsAndAnExplicitUnitContract() {
+        val result = issues(FormValidationEngine.validate(
+            definition(listOf(field("duration", FormFieldType.DURATION))),
+            mapOf("duration" to FormValue.DurationValue(3, 500_000_000))
+        ))
+        assertEquals("VALUE_TYPE_MISMATCH", result.single().code)
+    }
+
+    @Test
+    fun dateTimeRequiresAnExplicitOffset() {
+        val result = issues(FormValidationEngine.validate(
+            definition(listOf(field("appointment", FormFieldType.DATE_TIME))),
+            mapOf("appointment" to FormValue.DateTimeValue("2026-12-15T10:00:00"))
+        ))
+        assertEquals("VALUE_TYPE_MISMATCH", result.single().code)
+    }
+
+    @Test
+    fun dateTimeIntervalRequiresValidOrderedEndpoints() {
+        val result = issues(FormValidationEngine.validate(
+            definition(listOf(field("period", FormFieldType.DATE_TIME_INTERVAL))),
+            mapOf("period" to FormValue.DateTimeIntervalValue(
+                "2026-12-15T12:00:00+02:00",
+                "2026-12-15T10:00:00+02:00"
+            ))
+        ))
+        assertEquals("VALUE_TYPE_MISMATCH", result.single().code)
+    }
+
+    @Test
     fun validatesExactDecimalBoundsWithoutFloatingPointRounding() {
         val form = definition(listOf(
             field(
@@ -227,6 +259,18 @@ class FormValidationEngineTest {
     }
 
     @Test
+    fun rejectsDuplicateSelectionIdentifiers() {
+        val choices = field("choices", FormFieldType.MULTI_SELECTION).copy(
+            formatting = FormFieldFormatting(options = listOf(FormOption("a", "A")))
+        )
+        val result = issues(FormValidationEngine.validate(
+            definition(listOf(choices)),
+            mapOf("choices" to FormValue.Selection(listOf("a", "a")))
+        ))
+        assertEquals("INVALID_SELECTION", result.single().code)
+    }
+
+    @Test
     fun rejectsSelectionIdentifiersNotDeclaredByField() {
         val choices = field("choices", FormFieldType.MULTI_SELECTION).copy(
             formatting = FormFieldFormatting(options = listOf(FormOption("a", "A")))
@@ -234,6 +278,18 @@ class FormValidationEngineTest {
         val result = issues(FormValidationEngine.validate(
             definition(listOf(choices)),
             mapOf("choices" to FormValue.Selection(listOf("unknown")))
+        ))
+        assertEquals("INVALID_SELECTION", result.single().code)
+    }
+
+    @Test
+    fun tagsMustUseConfiguredOptionIdsAtRuntime() {
+        val tags = field("tags", FormFieldType.TAGS).copy(
+            formatting = FormFieldFormatting(options = listOf(FormOption("urgent", "Urgente")))
+        )
+        val result = issues(FormValidationEngine.validate(
+            definition(listOf(tags)),
+            mapOf("tags" to FormValue.Selection(listOf("unknown")))
         ))
         assertEquals("INVALID_SELECTION", result.single().code)
     }
@@ -502,6 +558,19 @@ class FormValidationEngineTest {
         assertEquals(FormSessionStatus.READY_TO_SUBMIT, result.session.status)
         assertTrue(result.issues.isEmpty())
     }
+    @Test
+    fun searchRequiresAProviderReferenceRatherThanRawQueryText() {
+        val form = definition(listOf(field("customer", FormFieldType.SEARCH)))
+        val selected = issues(FormValidationEngine.validate(
+            form, mapOf("customer" to FormValue.Reference("catalog", "customer-42", "customer"))
+        ))
+        assertTrue(selected.isEmpty())
+        val query = issues(FormValidationEngine.validate(
+            form, mapOf("customer" to FormValue.Text("Ana"))
+        ))
+        assertEquals("VALUE_TYPE_MISMATCH", query.single().code)
+    }
+
     @Test
     fun rejectsMalformedReferenceValuesUsingSameCompatibilityContractAsDefinitions() {
         val form = definition(listOf(field("attachment", FormFieldType.ATTACHMENT)))

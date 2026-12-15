@@ -27,20 +27,32 @@ internal object FormFieldValueCompatibility {
                 OffsetDateTime.parse(value.start).isBefore(OffsetDateTime.parse(value.end))
             }.getOrDefault(false)
         FormFieldType.DURATION -> value is FormValue.DurationValue &&
-            value.seconds >= 0 && value.nanos in 0..999_999_999
+            value.seconds >= 0 && value.nanos == 0
         FormFieldType.FREQUENCY -> value is FormValue.FrequencyValue &&
             value.intervalCount > 0
         FormFieldType.SINGLE_SELECTION, FormFieldType.MULTI_SELECTION,
         FormFieldType.SEARCHABLE_LIST, FormFieldType.EXCLUSIVE_OPTIONS,
         FormFieldType.PRIORITY, FormFieldType.STATE, FormFieldType.CATEGORY,
         FormFieldType.TAGS -> value is FormValue.Selection
-        FormFieldType.ATTACHMENT, FormFieldType.IMAGE, FormFieldType.DOCUMENT,
-        FormFieldType.LOCATION, FormFieldType.CONTACT, FormFieldType.RELATION,
-        FormFieldType.REFERENCE -> value is FormValue.Reference &&
+        FormFieldType.SEARCH, FormFieldType.ATTACHMENT, FormFieldType.IMAGE, FormFieldType.DOCUMENT,
+        FormFieldType.PERSONAL_DOCUMENT, FormFieldType.LOCATION, FormFieldType.CONTACT,
+        FormFieldType.RELATION, FormFieldType.REFERENCE -> value is FormValue.Reference &&
             stableId.matches(value.providerId) &&
             stableId.matches(value.referenceType) &&
             value.referenceId.isNotBlank() &&
-            value.referenceId.codePointCount(0, value.referenceId.length) <= 256
+            value.referenceId.codePointCount(0, value.referenceId.length) <= 256 &&
+            expectedReferenceType(type)?.let { value.referenceType == it } != false
         else -> value is FormValue.Text
+    }
+
+    private fun expectedReferenceType(type: FormFieldType): String? = when (type) {
+        FormFieldType.ATTACHMENT -> "attachment"
+        FormFieldType.IMAGE -> "image"
+        FormFieldType.DOCUMENT -> "document"
+        FormFieldType.PERSONAL_DOCUMENT -> "personal_document"
+        FormFieldType.LOCATION -> "location"
+        FormFieldType.CONTACT -> "contact"
+        FormFieldType.RELATION -> "relation"
+        else -> null
     }
 }

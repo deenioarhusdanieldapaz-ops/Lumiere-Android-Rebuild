@@ -481,6 +481,9 @@ object FormDefinitionValidator {
             if (field.formatting.formatId != null && !validId(field.formatting.formatId)) {
                 errors += "INVALID_FORMAT_ID"
             }
+            if (field.type == FormFieldType.FORMATTED_TEXT &&
+                field.formatting.formatId !in setOf(null, "markdown_lite")
+            ) errors += "UNSUPPORTED_FORMATTED_TEXT_FORMAT"
             if (field.formatting.attributes.size > 32 ||
                 field.formatting.attributes.any { (key, value) ->
                     !validId(key) || value.isBlank() || value.codePointCount(0, value.length) > 256
@@ -502,6 +505,16 @@ object FormDefinitionValidator {
                         semantics.decimalScale == null || !validScale
                     ) errors += "INVALID_QUANTITY_SEMANTICS"
                 }
+                FormFieldType.PERCENTAGE -> {
+                    if (semantics.currencyCode != null || semantics.unitId != null ||
+                        semantics.decimalScale == null || !validScale
+                    ) errors += "INVALID_PERCENTAGE_SEMANTICS"
+                }
+                FormFieldType.DURATION -> {
+                    if (semantics.currencyCode != null || semantics.unitId != "second" ||
+                        semantics.decimalScale != 0
+                    ) errors += "INVALID_DURATION_SEMANTICS"
+                }
                 FormFieldType.DECIMAL -> {
                     if (semantics.currencyCode != null || semantics.unitId != null || !validScale) {
                         errors += "INVALID_DECIMAL_SEMANTICS"
@@ -514,6 +527,9 @@ object FormDefinitionValidator {
             if (field.initialValue != null && !FormFieldValueCompatibility.accepts(field.type, field.initialValue)) {
                 errors += "INITIAL_VALUE_TYPE_MISMATCH"
             }
+            if (field.type == FormFieldType.ORDER &&
+                (field.initialValue as? FormValue.Integer)?.value?.let { it < 0 } == true
+            ) errors += "ORDER_MUST_BE_NON_NEGATIVE"
             when (val initial = field.initialValue) {
                 is FormValue.Text ->
                     if (initial.value.codePointCount(0, initial.value.length) > MAX_INITIAL_TEXT_LENGTH) {
@@ -661,8 +677,8 @@ object FormDefinitionValidator {
                     ) {
                         errors += "INVALID_RELATIONAL_EXPECTED_VALUE"
                     } else if (expected is FormValue.Selection &&
-                        source.type != FormFieldType.TAGS &&
-                        (expected.selectedIds.any { id -> source.formatting.options.none { it.optionId == id } } ||
+                        (expected.selectedIds.distinct().size != expected.selectedIds.size ||
+                            expected.selectedIds.any { id -> source.formatting.options.none { it.optionId == id } } ||
                             (source.type in setOf(
                                 FormFieldType.SINGLE_SELECTION,
                                 FormFieldType.EXCLUSIVE_OPTIONS
@@ -690,7 +706,7 @@ object FormDefinitionValidator {
         FormFieldType.PRIORITY, FormFieldType.STATE, FormFieldType.CATEGORY,
         FormFieldType.TAGS
     )
-    private val OPTION_BACKED_SELECTION_TYPES = SELECTION_FIELD_TYPES - FormFieldType.TAGS
+    private val OPTION_BACKED_SELECTION_TYPES = SELECTION_FIELD_TYPES
 
     private fun hasVisibilityCycle(dependencies: Map<String, String?>): Boolean {
         val visiting = mutableSetOf<String>()
@@ -712,7 +728,7 @@ object FormDefinitionValidator {
         FormValidationCode.MIN_LENGTH, FormValidationCode.MAX_LENGTH, FormValidationCode.PATTERN ->
             type in setOf(
                 FormFieldType.SHORT_TEXT, FormFieldType.LONG_TEXT, FormFieldType.FORMATTED_TEXT,
-                FormFieldType.SEARCH, FormFieldType.NOTE, FormFieldType.PERSONAL_DOCUMENT,
+                FormFieldType.NOTE,
                 FormFieldType.CREDENTIAL, FormFieldType.PRIVATE_INFORMATION,
                 FormFieldType.CRITICAL_INFORMATION
             )
@@ -746,9 +762,9 @@ object FormDefinitionValidator {
         val dateLike = setOf(FormFieldType.DATE, FormFieldType.TIME, FormFieldType.DATE_TIME)
         if (operator == FormRelationalOperator.CONTAINS) {
             return (left in setOf(FormFieldType.SHORT_TEXT, FormFieldType.LONG_TEXT,
-                FormFieldType.FORMATTED_TEXT, FormFieldType.SEARCH, FormFieldType.NOTE) &&
+                FormFieldType.FORMATTED_TEXT, FormFieldType.NOTE) &&
                 right in setOf(FormFieldType.SHORT_TEXT, FormFieldType.LONG_TEXT,
-                    FormFieldType.FORMATTED_TEXT, FormFieldType.SEARCH, FormFieldType.NOTE)) ||
+                    FormFieldType.FORMATTED_TEXT, FormFieldType.NOTE)) ||
                 (left in SELECTION_FIELD_TYPES && right in setOf(
                     FormFieldType.SHORT_TEXT, FormFieldType.FORMATTED_TEXT
                 ))

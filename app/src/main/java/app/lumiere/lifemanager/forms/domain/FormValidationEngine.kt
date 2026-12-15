@@ -78,8 +78,8 @@ object FormValidationEngine {
                 issues += FormSessionIssue(id, "DECIMAL_SCALE_EXCEEDED")
                 invalidValueFields += id
             } else if (value is FormValue.Selection &&
-                field.type != FormFieldType.TAGS &&
-                value.selectedIds.any { selected -> field.formatting.options.none { it.optionId == selected } }
+                (value.selectedIds.distinct().size != value.selectedIds.size ||
+                    value.selectedIds.any { selected -> field.formatting.options.none { it.optionId == selected } })
             ) {
                 issues += FormSessionIssue(id, "INVALID_SELECTION")
                 invalidValueFields += id

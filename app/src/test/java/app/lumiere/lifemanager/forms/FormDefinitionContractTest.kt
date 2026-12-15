@@ -212,8 +212,41 @@ class FormDefinitionContractTest {
     }
 
     @Test
+    fun durationRequiresExplicitSecondsUnitAndZeroFractionalPrecision() {
+        val base = definition().fields.single().copy(
+            type = FormFieldType.DURATION,
+            initialValue = null,
+            semantics = FormFieldSemantics()
+        )
+        assertInvalid(definition(listOf(base)), "INVALID_DURATION_SEMANTICS")
+        val valid = base.copy(semantics = FormFieldSemantics(unitId = "second", decimalScale = 0))
+        assertEquals(FormContractValidation.Valid, FormDefinitionValidator.validate(definition(listOf(valid))))
+    }
+
+    @Test
+    fun percentageRequiresAnExplicitDecimalScale() {
+        val base = definition().fields.single().copy(
+            type = FormFieldType.PERCENTAGE,
+            initialValue = null,
+            semantics = FormFieldSemantics()
+        )
+        assertInvalid(definition(listOf(base)), "INVALID_PERCENTAGE_SEMANTICS")
+        val valid = base.copy(semantics = FormFieldSemantics(decimalScale = 2))
+        assertEquals(FormContractValidation.Valid, FormDefinitionValidator.validate(definition(listOf(valid))))
+    }
+
+    @Test
+    fun rejectsNegativeInitialOrderPosition() {
+        val base = definition().fields.single().copy(
+            type = FormFieldType.ORDER,
+            initialValue = FormValue.Integer(-1)
+        )
+        assertInvalid(definition(listOf(base)), "ORDER_MUST_BE_NON_NEGATIVE")
+    }
+
+    @Test
     fun currencyRequiresAnExplicitValidIsoCurrencyCode() {
-        val base = definition().fields.single()
+        val base = definition().fields.single().copy(initialValue = null)
         val missing = base.copy(type = FormFieldType.CURRENCY, semantics = FormFieldSemantics())
         assertInvalid(definition(listOf(missing)), "INVALID_CURRENCY_SEMANTICS")
         val valid = missing.copy(semantics = FormFieldSemantics(currencyCode = "MZN"))
@@ -222,7 +255,7 @@ class FormDefinitionContractTest {
 
     @Test
     fun quantityRequiresStableUnitAndDeclaredPrecision() {
-        val base = definition().fields.single()
+        val base = definition().fields.single().copy(initialValue = null)
         val missing = base.copy(type = FormFieldType.QUANTITY, semantics = FormFieldSemantics())
         assertInvalid(definition(listOf(missing)), "INVALID_QUANTITY_SEMANTICS")
         val valid = missing.copy(semantics = FormFieldSemantics(unitId = "kilogram", decimalScale = 3))
@@ -358,6 +391,40 @@ class FormDefinitionContractTest {
     }
 
     @Test
+    fun formattedTextOnlyAcceptsTheControlledMarkdownLiteFormat() {
+        val base = definition().fields.single().copy(
+            type = FormFieldType.FORMATTED_TEXT,
+            initialValue = null
+        )
+        val invalid = base.copy(formatting = FormFieldFormatting(formatId = "html"))
+        assertInvalid(definition(listOf(invalid)), "UNSUPPORTED_FORMATTED_TEXT_FORMAT")
+        val valid = base.copy(formatting = FormFieldFormatting(formatId = "markdown_lite"))
+        assertEquals(FormContractValidation.Valid, FormDefinitionValidator.validate(definition(listOf(valid))))
+    }
+
+    @Test
+    fun resourceReferenceTypeMustMatchTheFieldCategory() {
+        val valid = definition().fields.single().copy(
+            type = FormFieldType.IMAGE,
+            initialValue = FormValue.Reference("media", "image-1", "image")
+        )
+        assertEquals(FormContractValidation.Valid, FormDefinitionValidator.validate(definition(listOf(valid))))
+        val invalid = valid.copy(initialValue = FormValue.Reference("media", "image-1", "document"))
+        assertInvalid(definition(listOf(invalid)), "INITIAL_VALUE_TYPE_MISMATCH")
+    }
+
+    @Test
+    fun searchStoresASelectedTypedReferenceNotTheQueryText() {
+        val valid = definition().fields.single().copy(
+            type = FormFieldType.SEARCH,
+            initialValue = FormValue.Reference("catalog", "customer-42", "customer")
+        )
+        assertEquals(FormContractValidation.Valid, FormDefinitionValidator.validate(definition(listOf(valid))))
+        val invalid = valid.copy(initialValue = FormValue.Text("cliente"))
+        assertInvalid(definition(listOf(invalid)), "INITIAL_VALUE_TYPE_MISMATCH")
+    }
+
+    @Test
     fun rejectsValidationRuleIncompatibleWithFieldType() {
         val field = definition().fields.single().copy(
             validationRules = listOf(
@@ -372,13 +439,17 @@ class FormDefinitionContractTest {
     }
 
     @Test
-    fun tagsMayUseDynamicValuesWithoutStaticOptionCatalog() {
-        val field = definition().fields.single().copy(
+    fun tagsRequireADeclaredSetOfStableOptions() {
+        val base = definition().fields.single().copy(
             type = FormFieldType.TAGS,
             initialValue = FormValue.Selection(emptyList()),
             required = false
         )
-        assertEquals(FormContractValidation.Valid, FormDefinitionValidator.validate(definition(listOf(field))))
+        assertInvalid(definition(listOf(base)), "SELECTION_OPTIONS_REQUIRED")
+        val configured = base.copy(
+            formatting = FormFieldFormatting(options = listOf(FormOption("urgent", "Urgente")))
+        )
+        assertEquals(FormContractValidation.Valid, FormDefinitionValidator.validate(definition(listOf(configured))))
     }
 
     @Test

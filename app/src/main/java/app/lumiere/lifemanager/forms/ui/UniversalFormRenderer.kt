@@ -18,8 +18,6 @@ import app.lumiere.lifemanager.forms.domain.FormDefinitionValidation
 import app.lumiere.lifemanager.forms.domain.FormDefinitionValidator
 import app.lumiere.lifemanager.forms.domain.FormFieldDefinition
 import app.lumiere.lifemanager.forms.domain.FormFieldType
-import app.lumiere.lifemanager.forms.domain.FormFrequencyUnit
-import app.lumiere.lifemanager.forms.domain.FormOption
 import app.lumiere.lifemanager.forms.domain.FormPrivacyLevel
 import app.lumiere.lifemanager.forms.domain.FormSessionSnapshot
 import app.lumiere.lifemanager.forms.domain.FormSessionStatus
@@ -31,6 +29,8 @@ import app.lumiere.lifemanager.forms.ui.components.LumiereAttachmentField
 import app.lumiere.lifemanager.forms.ui.components.LumiereDateField
 import app.lumiere.lifemanager.forms.ui.components.LumiereDateTimeField
 import app.lumiere.lifemanager.forms.ui.components.LumiereDateTimeIntervalField
+import app.lumiere.lifemanager.forms.ui.components.LumiereFrequencyField
+import app.lumiere.lifemanager.forms.ui.components.LumiereFormattedTextField
 import app.lumiere.lifemanager.forms.ui.components.LumiereToggleField
 import app.lumiere.lifemanager.forms.ui.components.LumiereCheckboxField
 import app.lumiere.lifemanager.forms.ui.components.LumiereEmptyState
@@ -38,6 +38,9 @@ import app.lumiere.lifemanager.forms.ui.components.LumiereErrorState
 import app.lumiere.lifemanager.forms.ui.components.LumiereInlineMessage
 import app.lumiere.lifemanager.forms.ui.components.LumiereMultiSelectionField
 import app.lumiere.lifemanager.forms.ui.components.LumiereNumberField
+import app.lumiere.lifemanager.forms.ui.components.LumiereReferenceField
+import app.lumiere.lifemanager.forms.ui.components.LumiereSearchField
+import app.lumiere.lifemanager.forms.ui.components.LumiereSearchResult
 import app.lumiere.lifemanager.forms.ui.components.LumiereSingleSelectionField
 import app.lumiere.lifemanager.forms.ui.components.LumiereTextField
 import app.lumiere.lifemanager.forms.ui.components.LumiereTimeField
@@ -56,7 +59,7 @@ fun LumiereUniversalFormRenderer(
     session: FormSessionSnapshot,
     modifier: Modifier = Modifier,
     onValueChange: (fieldId: String, value: FormValue?) -> Unit,
-    onAddAttachment: (fieldId: String) -> Unit = {},
+    onAddAttachment: ((fieldId: String) -> Unit)? = null,
     onPreviousSection: () -> Unit,
     onContinueSection: () -> Unit,
     /** Returns from the review summary to editable fields. */
@@ -66,7 +69,10 @@ fun LumiereUniversalFormRenderer(
     draftState: FormDraftPresentationState = FormDraftPresentationState.Hidden,
     onSaveDraft: (() -> Unit)? = null,
     onResumeDraft: ((String) -> Unit)? = null,
-    onDiscardDraft: ((String) -> Unit)? = null
+    onDiscardDraft: ((String) -> Unit)? = null,
+    onSelectReference: ((fieldId: String, type: FormFieldType) -> Unit)? = null,
+    searchResults: Map<String, List<LumiereSearchResult>> = emptyMap(),
+    onSearch: ((fieldId: String, query: String) -> Unit)? = null
 ) {
     val validation = remember(definition) {
         FormDefinitionValidator.validateAndSnapshot(definition)
@@ -189,7 +195,10 @@ fun LumiereUniversalFormRenderer(
                                 session = session,
                                 editable = editable,
                                 onValueChange = onValueChange,
-                                onAddAttachment = onAddAttachment
+                                onAddAttachment = onAddAttachment,
+                                onSelectReference = onSelectReference,
+                                searchResults = searchResults,
+                                onSearch = onSearch
                             )
                             if (fields.isEmpty()) {
                                 LumiereEmptyState(
@@ -236,7 +245,10 @@ fun LumiereUniversalFormRenderer(
                                     session = session,
                                     editable = editable,
                                     onValueChange = onValueChange,
-                                    onAddAttachment = onAddAttachment
+                                    onAddAttachment = onAddAttachment,
+                                    onSelectReference = onSelectReference,
+                                    searchResults = searchResults,
+                                    onSearch = onSearch
                                 )
                             }
                         }
@@ -299,7 +311,10 @@ fun LumiereUniversalFormRenderer(
                                 session = session,
                                 editable = editable,
                                 onValueChange = onValueChange,
-                                onAddAttachment = onAddAttachment
+                                onAddAttachment = onAddAttachment,
+                                onSelectReference = onSelectReference,
+                                searchResults = searchResults,
+                                onSearch = onSearch
                             )
                             if (fields.isEmpty()) {
                                 LumiereEmptyState(
@@ -353,7 +368,10 @@ private fun LumiereFormSectionFields(
     session: FormSessionSnapshot,
     editable: Boolean,
     onValueChange: (fieldId: String, value: FormValue?) -> Unit,
-    onAddAttachment: (fieldId: String) -> Unit
+    onAddAttachment: ((fieldId: String) -> Unit)?,
+    onSelectReference: ((fieldId: String, type: FormFieldType) -> Unit)?,
+    searchResults: Map<String, List<LumiereSearchResult>>,
+    onSearch: ((fieldId: String, query: String) -> Unit)?
 ) {
     fields.forEach { field ->
         val fieldIssues = session.issues
@@ -365,7 +383,12 @@ private fun LumiereFormSectionFields(
             issueCodes = fieldIssues,
             enabled = editable,
             onValueChange = { value -> onValueChange(field.fieldId, value) },
-            onAddAttachment = { onAddAttachment(field.fieldId) }
+            onAddAttachment = onAddAttachment?.let { callback -> { callback(field.fieldId) } },
+            onSelectReference = onSelectReference?.let { callback ->
+                { type -> callback(field.fieldId, type) }
+            },
+            searchResults = searchResults[field.fieldId].orEmpty(),
+            onSearch = onSearch?.let { callback -> { query -> callback(field.fieldId, query) } }
         )
     }
 }
@@ -377,7 +400,10 @@ private fun LumiereFormFieldRenderer(
     issueCodes: List<String>,
     enabled: Boolean,
     onValueChange: (FormValue?) -> Unit,
-    onAddAttachment: () -> Unit
+    onAddAttachment: (() -> Unit)?,
+    onSelectReference: ((FormFieldType) -> Unit)?,
+    searchResults: List<LumiereSearchResult>,
+    onSearch: ((String) -> Unit)?
 ) {
     val errorMessage = issueCodes.firstOrNull()
     Column(
@@ -404,10 +430,24 @@ private fun LumiereFormFieldRenderer(
                     label = field.label,
                     value = (value as? FormValue.Text)?.value.orEmpty(),
                     onValueChange = { onValueChange(if (it.isEmpty()) null else FormValue.Text(it)) },
-                    supportingText = field.description,
+                    supportingText = field.description ?: if (field.type == FormFieldType.FORMATTED_TEXT) {
+                        "Texto simples controlado; HTML e scripts não são aceites."
+                    } else null,
                     errorMessage = errorMessage,
                     required = field.required,
                     singleLine = field.type == FormFieldType.SHORT_TEXT,
+                    enabled = enabled
+                )
+            }
+
+            FormFieldType.FORMATTED_TEXT -> {
+                LumiereFormattedTextField(
+                    label = field.label,
+                    value = (value as? FormValue.Text)?.value.orEmpty(),
+                    onValueChange = { onValueChange(if (it.isEmpty()) null else FormValue.Text(it)) },
+                    supportingText = field.description,
+                    errorMessage = errorMessage,
+                    required = field.required,
                     enabled = enabled
                 )
             }
@@ -535,7 +575,11 @@ private fun LumiereFormFieldRenderer(
             }
 
             FormFieldType.DURATION -> {
-                val seconds = (value as? FormValue.DurationValue)?.seconds?.toString().orEmpty()
+                val seconds = when (value) {
+                    is FormValue.DurationValue -> value.seconds.toString()
+                    is FormValue.Text -> value.value
+                    else -> ""
+                }
                 LumiereNumberField(
                     label = "${field.label} (segundos)",
                     value = seconds,
@@ -552,31 +596,14 @@ private fun LumiereFormFieldRenderer(
             }
 
             FormFieldType.FREQUENCY -> {
-                val frequency = value as? FormValue.FrequencyValue
-                LumiereNumberField(
-                    label = "${field.label} (intervalo)",
-                    value = frequency?.intervalCount?.toString().orEmpty(),
-                    onValueChange = { raw ->
-                        val count = raw.toIntOrNull()
-                        onValueChange(if (raw.isBlank()) null else if (count != null && count > 0) {
-                            FormValue.FrequencyValue(count, frequency?.unit ?: FormFrequencyUnit.DAY)
-                        } else FormValue.Text(raw))
-                    },
-                    supportingText = field.description ?: "Intervalo positivo e unidade temporal.",
+                LumiereFrequencyField(
+                    stateKey = field.fieldId,
+                    label = field.label,
+                    value = value,
+                    onValueChange = { onValueChange(it) },
+                    supportingText = field.description,
                     errorMessage = errorMessage,
                     required = field.required,
-                    enabled = enabled
-                )
-                LumiereSingleSelectionField(
-                    label = "Unidade do intervalo",
-                    options = FormFrequencyUnit.values().map {
-                        FormOption(it.name, it.name.lowercase().replaceFirstChar { char -> char.uppercase() })
-                    },
-                    selectedId = frequency?.unit?.name,
-                    onSelectionChange = { selected ->
-                        val unit = runCatching { FormFrequencyUnit.valueOf(selected) }.getOrNull()
-                        if (unit != null) onValueChange(FormValue.FrequencyValue(frequency?.intervalCount ?: 1, unit))
-                    },
                     enabled = enabled
                 )
             }
@@ -598,7 +625,9 @@ private fun LumiereFormFieldRenderer(
                 if (errorMessage != null) LumiereInlineMessage(errorMessage, isError = true)
             }
 
-            FormFieldType.MULTI_SELECTION -> {
+            FormFieldType.MULTI_SELECTION,
+            FormFieldType.SEARCHABLE_LIST,
+            FormFieldType.TAGS -> {
                 LumiereMultiSelectionField(
                     label = field.label,
                     options = field.formatting.options,
@@ -609,29 +638,62 @@ private fun LumiereFormFieldRenderer(
                 if (errorMessage != null) LumiereInlineMessage(errorMessage, isError = true)
             }
 
-            FormFieldType.ATTACHMENT -> {
-                val attachment = value as? FormValue.Reference
+            FormFieldType.ATTACHMENT,
+            FormFieldType.IMAGE,
+            FormFieldType.DOCUMENT -> {
+                val resource = value as? FormValue.Reference
                 LumiereAttachmentField(
                     label = field.label,
-                    attachments = listOfNotNull(attachment),
-                    onAddAttachment = onAddAttachment,
+                    attachments = listOfNotNull(resource),
+                    onAddAttachment = if (enabled) onAddAttachment else null,
                     onRemoveAttachment = { onValueChange(null) },
+                    resourceLabel = when (field.type) {
+                        FormFieldType.IMAGE -> "Imagem"
+                        FormFieldType.DOCUMENT -> "Documento"
+                        else -> "Anexo"
+                    },
                     enabled = enabled
                 )
                 if (errorMessage != null) LumiereInlineMessage(errorMessage, isError = true)
             }
 
-            FormFieldType.FORMATTED_TEXT,
-            FormFieldType.SEARCH,
-            FormFieldType.IMAGE,
-            FormFieldType.DOCUMENT,
-            FormFieldType.SEARCHABLE_LIST,
-            FormFieldType.TAGS,
             FormFieldType.LOCATION,
             FormFieldType.CONTACT,
             FormFieldType.RELATION,
             FormFieldType.REFERENCE,
-            FormFieldType.PERSONAL_DOCUMENT,
+            FormFieldType.PERSONAL_DOCUMENT -> {
+                LumiereReferenceField(
+                    label = field.label,
+                    reference = value as? FormValue.Reference,
+                    referenceLabel = when (field.type) {
+                        FormFieldType.LOCATION -> "Localização"
+                        FormFieldType.CONTACT -> "Contacto"
+                        FormFieldType.RELATION -> "Relação"
+                        FormFieldType.PERSONAL_DOCUMENT -> "Documento pessoal"
+                        else -> "Referência"
+                    },
+                    onSelect = if (enabled) onSelectReference?.let { callback ->
+                        { callback(field.type) }
+                    } else null,
+                    onClear = { if (enabled) onValueChange(null) },
+                    enabled = enabled
+                )
+                if (errorMessage != null) LumiereInlineMessage(errorMessage, isError = true)
+            }
+
+            FormFieldType.SEARCH -> {
+                LumiereSearchField(
+                    stateKey = field.fieldId,
+                    label = field.label,
+                    selectedReference = value as? FormValue.Reference,
+                    results = searchResults,
+                    onSearch = if (enabled) onSearch else null,
+                    onSelect = { onValueChange(it) },
+                    onClearSelection = { if (enabled) onValueChange(null) },
+                    enabled = enabled
+                )
+            }
+
             FormFieldType.CREDENTIAL,
             FormFieldType.PRIVATE_INFORMATION,
             FormFieldType.CRITICAL_INFORMATION -> {
