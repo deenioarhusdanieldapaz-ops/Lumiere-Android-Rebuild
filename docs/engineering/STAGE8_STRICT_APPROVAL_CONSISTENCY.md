@@ -73,8 +73,8 @@ Assim, os registos e referências v10 são preservados sem uma migração estrut
 
 ## Bloco 6 — Migração, testes e CI
 - Confirmar compatibilidade do esquema Room v10 e preservação de todos os registos existentes.
-- Testar os estados de autorização persistidos e a recuperação da origem de autorização.
-- Testar STRICT auto autorizado, STRICT encaminhado para aprovação, APPROVAL obrigatório, negação, conflito, expiração, mudança de dados, concorrência, idempotência, falhas e recuperação.
+- Testar os estados de autorização persistidos e a recuperação da origem de autorização, incluindo origem ausente/desconhecida antes de qualquer chamada ao handler.
+- Testar STRICT auto autorizado, STRICT encaminhado para aprovação, APPROVAL obrigatório, negação, conflito, expiração, mudança de dados, concorrência de reservas humanas e STRICT, idempotência, falhas e recuperação.
 - Executar build, testes unitários, lint e testes instrumentados pela CI.
 - Não usar Gradle local como autoridade de aceitação.
 
@@ -86,6 +86,28 @@ Assim, os registos e referências v10 são preservados sem uma migração estrut
 - A Etapa 7 permanece parcialmente concluída enquanto a CI da sua documentação não terminar; isso não impede o trabalho isolado da Etapa 8.
 - A conclusão da Etapa 8 depende de CI verde no commit final e da revisão do proprietário.
 
+## Registo de implementação — revisão final de engenharia
+
+Implementado na branch autorizada:
+
+- Contratos tipados STRICT/APPROVAL, evidência de autorização e provider injetável com negação por omissão.
+- Submissão STRICT e APPROVAL com as regras do proprietário; os Booleanos legados do pedido não são tratados como prova.
+- Revalidação da evidência e das versões/revisões no caminho de reserva transacional.
+- Consumo separado de autorização de política e aprovação humana, com origem preservada nos registos existentes Room v10.
+- Proteções de execução, idempotência, transições e recuperação com validação da origem.
+- Recuperação agora verifica a origem de autorização antes de chamar qualquer handler. Origem ausente ou desconhecida termina em intervenção manual, sem retry nem inspeção que possa repetir efeitos.
+- Testes instrumentados para origem ausente/desconhecida e concorrência na reserva STRICT, além dos testes de concorrência da aprovação humana.
+
+Validação anterior conhecida: CI #118 passou no commit 631298ceb38aa25d559611f21f35d40c3ac7e1ad. Os commits posteriores que acrescentaram a proteção da recuperação e os novos testes ainda precisam de CI verde no commit final.
+
+## Bloqueio de integração real
+
+A implementação genérica está pronta para receber providers confiáveis, mas o repositório ainda não contém um provider de autorização de produção nem consumidores reais de execução pertencentes aos módulos. Por isso:
+
+- O provider DenyByDefaultAuthorizationProvider continua a bloquear execução quando não é injetado um provider real.
+- Providers de teste existem apenas nos testes instrumentados e não são integração de produção.
+- Não é tecnicamente correto declarar a execução de ações de produção concluída sem contratos reais dos módulos, identidade/escopo confiáveis e verificação das permissões técnicas no momento da execução.
+
 ## Estado deste documento
 
-Este documento regista a decisão do proprietário e os critérios técnicos para a implementação coordenada da Etapa 8. Não declara os blocos implementados nem a etapa concluída.
+A implementação genérica e os testes adicionais estão registados. A Etapa 8 só poderá ser declarada concluída depois de CI verde no commit final, integração de um provider/consumidor real quando os módulos proprietários existirem e revisão/aceitação explícita do proprietário. Não se inventam módulos, permissões ou consumidores para satisfazer artificialmente o critério.
