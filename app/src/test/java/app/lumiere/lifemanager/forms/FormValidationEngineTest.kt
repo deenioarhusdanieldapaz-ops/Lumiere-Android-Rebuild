@@ -20,6 +20,8 @@ import app.lumiere.lifemanager.forms.domain.FormSubmissionMode
 import app.lumiere.lifemanager.forms.domain.FormSubmissionPolicy
 import app.lumiere.lifemanager.forms.domain.FormValidationCode
 import app.lumiere.lifemanager.forms.domain.FormValidationEngine
+import app.lumiere.lifemanager.forms.domain.FormFieldValidationState
+import app.lumiere.lifemanager.forms.domain.FormIndividualValidationResult
 import app.lumiere.lifemanager.forms.domain.FormValidationResult
 import app.lumiere.lifemanager.forms.domain.FormValidationRule
 import app.lumiere.lifemanager.forms.domain.FormValidationSessionResult
@@ -79,6 +81,47 @@ class FormValidationEngineTest {
     private fun issues(result: FormValidationResult): List<app.lumiere.lifemanager.forms.domain.FormSessionIssue> {
         assertTrue(result is FormValidationResult.Completed)
         return (result as FormValidationResult.Completed).issues
+    }
+
+    @Test
+    fun individualValidationReportsValidInvalidAndNotApplicableWithoutValues() {
+        val form = definition(listOf(
+            field("name", required = true),
+            field(
+                "details",
+                visibility = FormVisibilityRule(
+                    "enabled", FormVisibilityOperator.EQUALS, "true"
+                )
+            ),
+            field("enabled", FormFieldType.TOGGLE)
+        ))
+        val result = FormValidationEngine.validateIndividual(
+            form,
+            mapOf(
+                "name" to FormValue.Text(""),
+                "enabled" to FormValue.BooleanValue(false),
+                "details" to FormValue.Text("private draft")
+            )
+        )
+        assertTrue(result is FormIndividualValidationResult.Completed)
+        val fields = (result as FormIndividualValidationResult.Completed).fields.associateBy { it.fieldId }
+        assertEquals(FormFieldValidationState.INVALID, fields.getValue("name").state)
+        assertEquals("REQUIRED", fields.getValue("name").issues.single().code)
+        assertEquals(FormFieldValidationState.NOT_APPLICABLE, fields.getValue("details").state)
+        assertTrue(fields.getValue("details").issues.isEmpty())
+        assertEquals(FormFieldValidationState.VALID, fields.getValue("enabled").state)
+        assertTrue(fields.values.flatMap { it.issues }.none { it.code.contains("private draft") })
+    }
+
+    @Test
+    fun individualValidationRejectsInvalidDefinitionInsteadOfMarkingFieldsValid() {
+        val invalid = definition(listOf(
+            field("name", rules = listOf(
+                FormValidationRule("bad.pattern", FormValidationCode.PATTERN, parameters = emptyMap())
+            ))
+        ))
+        val result = FormValidationEngine.validateIndividual(invalid, emptyMap())
+        assertTrue(result is FormIndividualValidationResult.Rejected)
     }
 
     @Test

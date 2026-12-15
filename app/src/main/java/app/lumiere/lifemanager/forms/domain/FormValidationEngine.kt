@@ -19,6 +19,29 @@ sealed interface FormValidationResult {
     data class Rejected(val reasons: List<String>) : FormValidationResult
 }
 
+/** Field state is independent from form-session and submission state. */
+enum class FormFieldValidationState {
+    NOT_VALIDATED,
+    VALIDATING,
+    VALID,
+    INVALID,
+    NOT_APPLICABLE,
+    ACCESS_DENIED,
+    UNAVAILABLE
+}
+
+/** Safe field diagnostics contain identifiers and codes only, never submitted values. */
+data class FormFieldValidationResult(
+    val fieldId: String,
+    val state: FormFieldValidationState,
+    val issues: List<FormSessionIssue> = emptyList()
+)
+
+sealed interface FormIndividualValidationResult {
+    data class Completed(val fields: List<FormFieldValidationResult>) : FormIndividualValidationResult
+    data class Rejected(val reasons: List<String>) : FormIndividualValidationResult
+}
+
 sealed interface FormValidationSessionResult {
     data class Completed(val session: FormSessionSnapshot, val issues: List<FormSessionIssue>) :
         FormValidationSessionResult
@@ -143,6 +166,53 @@ object FormValidationEngine {
             }
         }
         return FormValidationResult.Completed(Collections.unmodifiableList(issues.toList()))
+    }
+
+    /**
+     * Returns an explicit result for every field in scope. Authorization remains external:
+     * this pure engine never grants access or converts a permission failure into VALID.
+     */
+    fun validateIndividual(
+        input: FormDefinition,
+        values: Map<String, FormValue?>,
+        sectionId: String? = null
+    ): FormIndividualValidationResult {
+        val checked = FormDefinitionValidator.validateAndSnapshot(input)
+        if (checked is FormDefinitionValidation.Invalid) {
+            return FormIndividualValidationResult.Rejected(checked.reasons)
+        }
+        val definition = (checked as FormDefinitionValidation.Valid).snapshot
+        if (sectionId != null && definition.sections.none { it.sectionId == sectionId }) {
+            return FormIndividualValidationResult.Rejected(listOf("UNKNOWN_VALIDATION_SECTION"))
+        }
+        return when (val validation = validate(definition, values, sectionId)) {
+            is FormValidationResult.Rejected ->
+                FormIndividualValidationResult.Rejected(validation.reasons)
+            is FormValidationResult.Completed -> {
+                val visible = definition.visibleFieldIds(values)
+                val issuesByField = validation.issues.filter { it.fieldId != null }.groupBy { it.fieldId!! }
+                val results = definition.fields.asSequence()
+                    .filter { sectionId == null || it.sectionId == sectionId }
+                    .map { field ->
+                        val fieldIssues = issuesByField[field.fieldId].orEmpty()
+                        val state = when {
+                            field.fieldId !in visible -> FormFieldValidationState.NOT_APPLICABLE
+                            fieldIssues.any { it.code == "VALIDATION_UNAVAILABLE" } ->
+                                FormFieldValidationState.UNAVAILABLE
+                            fieldIssues.isNotEmpty() -> FormFieldValidationState.INVALID
+                            else -> FormFieldValidationState.VALID
+                        }
+                        FormFieldValidationResult(
+                            fieldId = field.fieldId,
+                            state = state,
+                            issues = Collections.unmodifiableList(ArrayList(fieldIssues))
+                        )
+                    }.toList()
+                FormIndividualValidationResult.Completed(
+                    Collections.unmodifiableList(ArrayList(results))
+                )
+            }
+        }
     }
 
     /** Runs validation through the existing reducer and its official session states. */
