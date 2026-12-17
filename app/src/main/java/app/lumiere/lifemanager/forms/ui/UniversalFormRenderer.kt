@@ -153,10 +153,18 @@ fun LumiereUniversalFormRenderer(
                 message = "Os dados foram alterados noutro local. Atualize a informação antes de tentar novamente."
             )
 
-            FormSessionStatus.SUBMISSION_FAILED -> LumiereAlertMessage(
-                title = "Não foi possível guardar",
-                message = "A gravação não foi confirmada. Os valores introduzidos foram preservados; reveja e tente novamente."
-            )
+            FormSessionStatus.SUBMISSION_FAILED -> Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(LumiereSpacing.md)
+            ) {
+                LumiereAlertMessage(
+                    title = "Não foi possível guardar",
+                    message = "A gravação não foi confirmada. Os valores introduzidos foram preservados; reveja e tente novamente."
+                )
+                Button(onClick = onReturnToEdit, modifier = Modifier.fillMaxWidth()) {
+                    Text("Voltar a editar")
+                }
+            }
             FormSessionStatus.READY_TO_SUBMIT -> {
                 val review = remember(safeDefinition, session.values, visibleFieldIds) {
                     FormReviewBuilder.build(
