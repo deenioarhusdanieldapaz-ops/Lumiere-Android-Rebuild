@@ -654,7 +654,8 @@ object FormValidationEngine {
             left is FormValue.TimeValue && right is FormValue.TimeValue ->
                 LocalTime.parse(left.isoTime).compareTo(LocalTime.parse(right.isoTime))
             left is FormValue.DateTimeValue && right is FormValue.DateTimeValue ->
-                OffsetDateTime.parse(left.isoDateTime).compareTo(OffsetDateTime.parse(right.isoDateTime))
+                OffsetDateTime.parse(left.isoDateTime).toInstant()
+                    .compareTo(OffsetDateTime.parse(right.isoDateTime).toInstant())
             left is FormValue.DurationValue && right is FormValue.DurationValue ->
                 Duration.ofSeconds(left.seconds, left.nanos.toLong())
                     .compareTo(Duration.ofSeconds(right.seconds, right.nanos.toLong()))

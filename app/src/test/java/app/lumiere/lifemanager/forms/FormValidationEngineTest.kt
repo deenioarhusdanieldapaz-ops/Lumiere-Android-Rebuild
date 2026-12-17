@@ -843,6 +843,95 @@ class FormValidationEngineTest {
         assertEquals(FormRelationalEvaluationState.PENDING, result.rules.single().state)
     }
 
+
+    @Test
+    fun dateTimeRelationsCompareInstantsAcrossDifferentOffsets() {
+        val form = definition(
+            listOf(field("start", FormFieldType.DATE_TIME), field("same_instant", FormFieldType.DATE_TIME)),
+            relational = listOf(FormRelationalRule(
+                "instant.equal", "start", FormRelationalOperator.EQUALS, "same_instant",
+                code = "INCOMPATIBLE_VALUES"
+            ))
+        )
+        val result = FormValidationEngine.evaluateRelationalRules(
+            form,
+            mapOf(
+                "start" to FormValue.DateTimeValue("2026-12-17T10:00:00+02:00"),
+                "same_instant" to FormValue.DateTimeValue("2026-12-17T08:00:00Z")
+            )
+        ) as FormRelationalEvaluationResult.Completed
+        assertEquals(FormRelationalEvaluationState.VALID, result.rules.single().state)
+    }
+
+    @Test
+    fun intervalValueRejectsNonPositiveDurationAcrossOffsets() {
+        val form = definition(listOf(field("period", FormFieldType.DATE_TIME_INTERVAL)))
+        val result = issues(FormValidationEngine.validate(
+            form,
+            mapOf("period" to FormValue.DateTimeIntervalValue(
+                "2026-12-17T10:00:00+02:00",
+                "2026-12-17T08:00:00Z"
+            ))
+        ))
+        assertEquals("VALUE_OUT_OF_BOUNDS", result.single().code)
+    }
+
+    @Test
+    fun selectionRelationsUseStableOptionIdsRatherThanTranslatedLabels() {
+        val optionsA = listOf(FormOption("opt_a", "Opção A"), FormOption("opt_b", "Opção B"))
+        val optionsB = listOf(FormOption("opt_a", "Option A"), FormOption("opt_b", "Option B"))
+        val form = definition(listOf(
+            field("first", FormFieldType.MULTI_SELECTION).copy(formatting = FormFieldFormatting(options = optionsA)),
+            field("second", FormFieldType.MULTI_SELECTION).copy(formatting = FormFieldFormatting(options = optionsB))
+        ), relational = listOf(FormRelationalRule(
+            "selection.equal", "first", FormRelationalOperator.EQUALS, "second",
+            code = "SELECTION_CONFLICT"
+        )))
+        val result = FormValidationEngine.evaluateRelationalRules(
+            form,
+            mapOf(
+                "first" to FormValue.Selection(listOf("opt_a", "opt_b")),
+                "second" to FormValue.Selection(listOf("opt_a", "opt_b"))
+            )
+        ) as FormRelationalEvaluationResult.Completed
+        assertEquals(FormRelationalEvaluationState.VALID, result.rules.single().state)
+    }
+
+    @Test
+    fun selectionContainsChecksStableIdsAndExclusiveFieldsRejectMultipleIds() {
+        val form = definition(listOf(
+            field("tags", FormFieldType.TAGS).copy(
+                formatting = FormFieldFormatting(options = listOf(
+                    FormOption("tag_one", "Primeira etiqueta"),
+                    FormOption("tag_two", "Segunda etiqueta")
+                ))
+            ),
+            field("exclusive", FormFieldType.EXCLUSIVE_OPTIONS).copy(
+                formatting = FormFieldFormatting(options = listOf(
+                    FormOption("one", "Um"), FormOption("two", "Dois")
+                ))
+            ),
+            field("required_tag", FormFieldType.SHORT_TEXT)
+        ), relational = listOf(FormRelationalRule(
+            "tag.contains", "tags", FormRelationalOperator.CONTAINS, "required_tag",
+            code = "SELECTION_CONFLICT"
+        )))
+        val relation = FormValidationEngine.evaluateRelationalRules(
+            form,
+            mapOf(
+                "tags" to FormValue.Selection(listOf("tag_one", "tag_two")),
+                "required_tag" to FormValue.Text("tag_two")
+            )
+        ) as FormRelationalEvaluationResult.Completed
+        assertEquals(FormRelationalEvaluationState.VALID, relation.rules.single().state)
+
+        val invalid = issues(FormValidationEngine.validate(
+            form,
+            mapOf("exclusive" to FormValue.Selection(listOf("one", "two")))
+        ))
+        assertTrue(invalid.any { it.code == "INVALID_SELECTION" })
+    }
+
     @Test
     fun individualValidationDoesNotRunRelationalRules() {
         val form = definition(
