@@ -1,5 +1,6 @@
 package app.lumiere.lifemanager.forms
 
+import app.lumiere.lifemanager.forms.ui.FormIssuePresentation
 import app.lumiere.lifemanager.forms.ui.formIssueMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

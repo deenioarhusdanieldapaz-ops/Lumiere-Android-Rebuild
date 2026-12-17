@@ -109,16 +109,11 @@ fun LumiereUniversalFormRenderer(
     }
     val editable = session.status == FormSessionStatus.EDITING ||
         session.status == FormSessionStatus.VALIDATION_FAILED
-    val issuePresentations = session.issues
-        .filter { it.fieldId == null || it.fieldId in visibleFieldIds }
-        .map { issue ->
-            val field = issue.fieldId?.let { id -> safeDefinition.fields.firstOrNull { it.fieldId == id } }
-            val protectedField = field?.classification in setOf(FormPrivacyLevel.L2, FormPrivacyLevel.L3)
-            FormIssuePresentation(
-                fieldLabel = if (protectedField) "Campo protegido" else field?.label,
-                message = if (protectedField) "Um campo protegido precisa de atenção." else formIssueMessage(issue.code)
-            )
-        }
+    val issuePresentations = formIssuePresentations(
+        issues = session.issues,
+        fields = safeDefinition.fields,
+        visibleFieldIds = visibleFieldIds
+    )
 
     Column(
         modifier = modifier.fillMaxWidth(),

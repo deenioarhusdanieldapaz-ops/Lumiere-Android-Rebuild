@@ -15,12 +15,40 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.LiveRegionMode
 import app.lumiere.lifemanager.ui.theme.LumiereColors
 import app.lumiere.lifemanager.ui.theme.LumiereSpacing
+import app.lumiere.lifemanager.forms.domain.FormFieldDefinition
+import app.lumiere.lifemanager.forms.domain.FormPrivacyLevel
+import app.lumiere.lifemanager.forms.domain.FormSessionIssue
 
 /** Safe, user-facing validation issue. It never carries submitted values or raw codes. */
 internal data class FormIssuePresentation(
     val fieldLabel: String?,
     val message: String
 )
+
+/** Filters hidden fields and masks labels for protected classifications before presentation. */
+internal fun formIssuePresentations(
+    issues: List<FormSessionIssue>,
+    fields: List<FormFieldDefinition>,
+    visibleFieldIds: Set<String>
+): List<FormIssuePresentation> {
+    val fieldsById = fields.associateBy { it.fieldId }
+    return issues.asSequence()
+        .filter { it.fieldId == null || it.fieldId in visibleFieldIds }
+        .map { issue ->
+            val field = issue.fieldId?.let(fieldsById::get)
+            val protectedField = field?.classification == FormPrivacyLevel.L2 ||
+                field?.classification == FormPrivacyLevel.L3
+            FormIssuePresentation(
+                fieldLabel = if (protectedField) "Campo protegido" else field?.label,
+                message = if (protectedField) {
+                    "Um campo protegido precisa de atenção."
+                } else {
+                    formIssueMessage(issue.code)
+                }
+            )
+        }
+        .toList()
+}
 
 /** Unknown and internal diagnostic codes deliberately collapse to a neutral message. */
 internal fun formIssueMessage(code: String): String = when (code) {
