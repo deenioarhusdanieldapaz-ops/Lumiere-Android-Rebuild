@@ -19,6 +19,27 @@ sealed interface FormValidationResult {
     data class Rejected(val reasons: List<String>) : FormValidationResult
 }
 
+/** Outcome of evaluating one declared relational rule without changing submitted values. */
+enum class FormRelationalEvaluationState {
+    VALID,
+    INVALID,
+    PENDING,
+    NOT_APPLICABLE
+}
+
+data class FormRelationalEvaluation(
+    val ruleId: String,
+    val sourceFieldId: String,
+    val targetFieldId: String,
+    val state: FormRelationalEvaluationState,
+    val issueCode: String? = null
+)
+
+sealed interface FormRelationalEvaluationResult {
+    data class Completed(val rules: List<FormRelationalEvaluation>) : FormRelationalEvaluationResult
+    data class Rejected(val reasons: List<String>) : FormRelationalEvaluationResult
+}
+
 /** Field state is independent from form-session and submission state. */
 enum class FormFieldValidationState {
     NOT_VALIDATED,
@@ -87,6 +108,89 @@ object FormValidationEngine {
         values: Map<String, FormValue?>,
         sectionId: String? = null
     ): FormValidationResult = validateInternal(input, values, sectionId, includeRelationalRules = true)
+
+    /**
+     * Evaluates every relational rule explicitly. Missing operands remain PENDING rather than
+     * being silently treated as successful; hidden fields are NOT_APPLICABLE. This diagnostic
+     * API does not submit, persist, authorize, or mutate any field value.
+     */
+    fun evaluateRelationalRules(
+        input: FormDefinition,
+        values: Map<String, FormValue?>
+    ): FormRelationalEvaluationResult {
+        val checked = FormDefinitionValidator.validateAndSnapshot(input)
+        if (checked is FormDefinitionValidation.Invalid) {
+            return FormRelationalEvaluationResult.Rejected(checked.reasons)
+        }
+        val definition = (checked as FormDefinitionValidation.Valid).snapshot
+        if (values.size > MAX_VALIDATION_VALUES) {
+            return FormRelationalEvaluationResult.Rejected(listOf("TOO_MANY_VALIDATION_VALUES"))
+        }
+        val fields = definition.fields.associateBy { it.fieldId }
+        if (values.keys.any { it !in fields }) {
+            return FormRelationalEvaluationResult.Rejected(listOf("UNKNOWN_VALUE_FIELD_ID"))
+        }
+        val visible = definition.visibleFieldIds(values)
+        val evaluations = definition.relationalRules.map { rule ->
+            val sourceField = fields.getValue(rule.sourceFieldId)
+            val targetField = fields.getValue(rule.targetFieldId)
+            val source = values[rule.sourceFieldId]
+            val target = values[rule.targetFieldId]
+            val stateAndCode = when {
+                rule.sourceFieldId !in visible || rule.targetFieldId !in visible ->
+                    FormRelationalEvaluationState.NOT_APPLICABLE to null
+                !relationalOperandValid(sourceField, source) ||
+                    !relationalOperandValid(targetField, target) ->
+                    FormRelationalEvaluationState.PENDING to null
+                rule.operator in setOf(
+                    FormRelationalOperator.REQUIRED_IF_SET,
+                    FormRelationalOperator.REQUIRED_IF_EQUALS,
+                    FormRelationalOperator.REQUIRED_IF_NOT_EQUALS
+                ) -> {
+                    val condition = when (rule.operator) {
+                        FormRelationalOperator.REQUIRED_IF_SET -> !empty(source)
+                        FormRelationalOperator.REQUIRED_IF_EQUALS ->
+                            !empty(source) && equalValues(source, rule.expectedValue)
+                        FormRelationalOperator.REQUIRED_IF_NOT_EQUALS ->
+                            !empty(source) && !equalValues(source, rule.expectedValue)
+                        else -> false
+                    }
+                    when {
+                        !condition -> FormRelationalEvaluationState.VALID to null
+                        empty(target) -> FormRelationalEvaluationState.INVALID to rule.code
+                        else -> FormRelationalEvaluationState.VALID to null
+                    }
+                }
+                empty(source) || empty(target) ->
+                    FormRelationalEvaluationState.PENDING to null
+                relationalMatch(source!!, target!!, rule.operator) ->
+                    FormRelationalEvaluationState.VALID to null
+                else -> FormRelationalEvaluationState.INVALID to rule.code
+            }
+            FormRelationalEvaluation(
+                ruleId = rule.ruleId,
+                sourceFieldId = rule.sourceFieldId,
+                targetFieldId = rule.targetFieldId,
+                state = stateAndCode.first,
+                issueCode = stateAndCode.second
+            )
+        }
+        return FormRelationalEvaluationResult.Completed(
+            Collections.unmodifiableList(ArrayList(evaluations))
+        )
+    }
+
+    private fun relationalOperandValid(field: FormFieldDefinition, value: FormValue?): Boolean {
+        if (value == null || empty(value)) return true
+        if (!bounded(value) || !FormFieldValueCompatibility.accepts(field.type, value)) return false
+        if (value is FormValue.Selection) {
+            return value.selectedIds.distinct().size == value.selectedIds.size &&
+                value.selectedIds.all { selected -> field.formatting.options.any { it.optionId == selected } } &&
+                (field.type !in setOf(FormFieldType.SINGLE_SELECTION, FormFieldType.EXCLUSIVE_OPTIONS) ||
+                    value.selectedIds.size <= 1)
+        }
+        return true
+    }
 
     private fun validateInternal(
         input: FormDefinition,

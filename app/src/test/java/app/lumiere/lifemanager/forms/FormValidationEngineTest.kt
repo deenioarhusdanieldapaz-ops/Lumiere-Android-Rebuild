@@ -8,6 +8,8 @@ import app.lumiere.lifemanager.forms.domain.FormOption
 import app.lumiere.lifemanager.forms.domain.FormFieldType
 import app.lumiere.lifemanager.forms.domain.FormModePolicy
 import app.lumiere.lifemanager.forms.domain.FormPrivacyLevel
+import app.lumiere.lifemanager.forms.domain.FormRelationalEvaluationResult
+import app.lumiere.lifemanager.forms.domain.FormRelationalEvaluationState
 import app.lumiere.lifemanager.forms.domain.FormRelationalOperator
 import app.lumiere.lifemanager.forms.domain.FormRelationalRule
 import app.lumiere.lifemanager.forms.domain.FormSectionDefinition
@@ -659,6 +661,102 @@ class FormValidationEngineTest {
             )
         ))
         assertEquals("VALUE_TYPE_MISMATCH", result.single().code)
+    }
+
+    @Test
+    fun relationalEvaluationRejectsIncompatibleCurrenciesAndUnitsAtDefinitionBoundary() {
+        val currencyForm = definition(
+            listOf(
+                field("mzn", FormFieldType.CURRENCY),
+                field("usd", FormFieldType.CURRENCY).copy(
+                    semantics = FormFieldSemantics(currencyCode = "USD")
+                )
+            ),
+            relational = listOf(FormRelationalRule(
+                "currency.compare", "mzn", FormRelationalOperator.EQUALS, "usd",
+                code = "CURRENCY_MISMATCH"
+            ))
+        )
+        val currencyResult = FormValidationEngine.evaluateRelationalRules(
+            currencyForm,
+            mapOf(
+                "mzn" to FormValue.Decimal("100"),
+                "usd" to FormValue.Decimal("100")
+            )
+        )
+        assertTrue(currencyResult is FormRelationalEvaluationResult.Rejected)
+        assertTrue((currencyResult as FormRelationalEvaluationResult.Rejected)
+            .reasons.contains("RELATIONAL_FIELD_TYPE_MISMATCH"))
+
+        val quantityForm = definition(
+            listOf(
+                field("kg", FormFieldType.QUANTITY),
+                field("litres", FormFieldType.QUANTITY).copy(
+                    semantics = FormFieldSemantics(unitId = "litre", decimalScale = 3)
+                )
+            ),
+            relational = listOf(FormRelationalRule(
+                "quantity.compare", "kg", FormRelationalOperator.LESS_THAN, "litres",
+                code = "UNIT_MISMATCH"
+            ))
+        )
+        val quantityResult = FormValidationEngine.evaluateRelationalRules(
+            quantityForm,
+            mapOf("kg" to FormValue.Decimal("2"), "litres" to FormValue.Decimal("3"))
+        )
+        assertTrue(quantityResult is FormRelationalEvaluationResult.Rejected)
+        assertTrue((quantityResult as FormRelationalEvaluationResult.Rejected)
+            .reasons.contains("RELATIONAL_FIELD_TYPE_MISMATCH"))
+    }
+
+    @Test
+    fun relationalEvaluationDistinguishesPendingInvalidAndNotApplicable() {
+        val form = definition(
+            listOf(
+                field("start", FormFieldType.DATE),
+                field("end", FormFieldType.DATE),
+                field("enabled", FormFieldType.TOGGLE),
+                field(
+                    "conditional",
+                    visibility = FormVisibilityRule(
+                        "enabled", FormVisibilityOperator.EQUALS, "true"
+                    )
+                )
+            ),
+            relational = listOf(
+                FormRelationalRule(
+                    "date.order", "start", FormRelationalOperator.LESS_THAN, "end",
+                    code = "DATE_ORDER"
+                ),
+                FormRelationalRule(
+                    "conditional.required", "enabled",
+                    FormRelationalOperator.REQUIRED_IF_SET, "conditional",
+                    code = "CONDITIONAL_REQUIRED"
+                )
+            )
+        )
+        val result = FormValidationEngine.evaluateRelationalRules(
+            form,
+            mapOf("start" to FormValue.DateValue("2026-12-01"))
+        )
+        assertTrue(result is FormRelationalEvaluationResult.Completed)
+        val rules = (result as FormRelationalEvaluationResult.Completed).rules.associateBy { it.ruleId }
+        assertEquals(FormRelationalEvaluationState.PENDING, rules.getValue("date.order").state)
+        assertEquals(FormRelationalEvaluationState.NOT_APPLICABLE, rules.getValue("conditional.required").state)
+
+        val invalid = FormValidationEngine.evaluateRelationalRules(
+            form,
+            mapOf(
+                "start" to FormValue.DateValue("2026-12-20"),
+                "end" to FormValue.DateValue("2026-12-01")
+            )
+        )
+        assertTrue(invalid is FormRelationalEvaluationResult.Completed)
+        assertEquals(
+            FormRelationalEvaluationState.INVALID,
+            (invalid as FormRelationalEvaluationResult.Completed).rules
+                .single { it.ruleId == "date.order" }.state
+        )
     }
 
     @Test

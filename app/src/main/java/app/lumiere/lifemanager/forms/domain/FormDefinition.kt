@@ -751,7 +751,7 @@ object FormDefinitionValidator {
                 else -> {
                     if (rule.expectedValue != null) errors += "UNEXPECTED_RELATIONAL_EXPECTED_VALUE"
                     if (source != null && target != null &&
-                        !areRelationalTypesCompatible(source.type, target.type, rule.operator)
+                        !areRelationalTypesCompatible(source, target, rule.operator)
                     ) errors += "RELATIONAL_FIELD_TYPE_MISMATCH"
                 }
             }
@@ -812,10 +812,12 @@ object FormDefinitionValidator {
     }
 
     private fun areRelationalTypesCompatible(
-        left: FormFieldType,
-        right: FormFieldType,
+        leftField: FormFieldDefinition,
+        rightField: FormFieldDefinition,
         operator: FormRelationalOperator
     ): Boolean {
+        val left = leftField.type
+        val right = rightField.type
         val numeric = setOf(
             FormFieldType.INTEGER, FormFieldType.DECIMAL, FormFieldType.CURRENCY,
             FormFieldType.PERCENTAGE, FormFieldType.QUANTITY, FormFieldType.FINANCIAL
@@ -830,16 +832,31 @@ object FormDefinitionValidator {
                     FormFieldType.SHORT_TEXT, FormFieldType.FORMATTED_TEXT
                 ))
         }
+        if (left in numeric && right in numeric) {
+            val leftCurrency = left in setOf(FormFieldType.CURRENCY, FormFieldType.FINANCIAL)
+            val rightCurrency = right in setOf(FormFieldType.CURRENCY, FormFieldType.FINANCIAL)
+            if (leftCurrency || rightCurrency) {
+                return leftCurrency && rightCurrency &&
+                    leftField.semantics.currencyCode == rightField.semantics.currencyCode
+            }
+            if (left == FormFieldType.QUANTITY || right == FormFieldType.QUANTITY) {
+                return left == FormFieldType.QUANTITY && right == FormFieldType.QUANTITY &&
+                    leftField.semantics.unitId == rightField.semantics.unitId
+            }
+            if (left == FormFieldType.PERCENTAGE || right == FormFieldType.PERCENTAGE) {
+                return left == FormFieldType.PERCENTAGE && right == FormFieldType.PERCENTAGE
+            }
+            return true
+        }
         if (operator in setOf(FormRelationalOperator.LESS_THAN,
                 FormRelationalOperator.LESS_THAN_OR_EQUAL,
                 FormRelationalOperator.GREATER_THAN,
                 FormRelationalOperator.GREATER_THAN_OR_EQUAL)
         ) {
-            return (left in numeric && right in numeric) ||
-                (left == right && left in dateLike) ||
+            return (left == right && left in dateLike) ||
                 (left == FormFieldType.DURATION && right == FormFieldType.DURATION)
         }
-        return (left in numeric && right in numeric) || left == right
+        return left == right
     }
 
     private fun validRuleParameters(rule: FormValidationRule): Boolean {
