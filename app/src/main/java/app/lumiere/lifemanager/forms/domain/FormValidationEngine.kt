@@ -640,7 +640,15 @@ object FormValidationEngine {
         if (left == null || right == null) return left == right
         val a = number(left)
         val b = number(right)
-        return if (a != null && b != null) a.compareTo(b) == 0 else left == right
+        return when {
+            a != null && b != null -> a.compareTo(b) == 0
+            left is FormValue.DateTimeValue && right is FormValue.DateTimeValue ->
+                runCatching {
+                    OffsetDateTime.parse(left.isoDateTime).toInstant() ==
+                        OffsetDateTime.parse(right.isoDateTime).toInstant()
+                }.getOrDefault(false)
+            else -> left == right
+        }
     }
 
     private fun compare(left: FormValue, right: FormValue): Int? {
