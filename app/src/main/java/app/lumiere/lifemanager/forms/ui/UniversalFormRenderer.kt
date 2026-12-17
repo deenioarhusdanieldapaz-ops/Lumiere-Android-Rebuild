@@ -127,12 +127,14 @@ fun LumiereUniversalFormRenderer(
             color = LumiereColors.Ivory
         )
 
-        LumiereFormDraftStatus(
-            state = draftState,
-            onSaveDraft = onSaveDraft,
-            onResumeDraft = onResumeDraft,
-            onDiscardDraft = onDiscardDraft
-        )
+        if (shouldPresentDraftStatus(session.status)) {
+            LumiereFormDraftStatus(
+                state = draftState,
+                onSaveDraft = onSaveDraft,
+                onResumeDraft = onResumeDraft,
+                onDiscardDraft = onDiscardDraft
+            )
+        }
 
         if (session.status == FormSessionStatus.VALIDATION_FAILED && issuePresentations.isNotEmpty()) {
             LumiereFormIssueSummary(issues = issuePresentations, onNavigateToField = onFocusField)

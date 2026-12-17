@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import app.lumiere.lifemanager.ui.theme.LumiereColors
 import app.lumiere.lifemanager.ui.theme.LumiereSpacing
+import app.lumiere.lifemanager.forms.domain.FormSessionStatus
 
 /**
  * Presentation-only state supplied by the owner of the draft workflow.
@@ -35,6 +36,9 @@ sealed interface FormDraftPresentationState {
     data object Recovered : FormDraftPresentationState
     data object Expired : FormDraftPresentationState
 }
+
+internal fun shouldPresentDraftStatus(sessionStatus: FormSessionStatus): Boolean =
+    sessionStatus != FormSessionStatus.ACCESS_DENIED
 
 internal fun formDraftStatusMessage(state: FormDraftPresentationState): String =
     when (state) {

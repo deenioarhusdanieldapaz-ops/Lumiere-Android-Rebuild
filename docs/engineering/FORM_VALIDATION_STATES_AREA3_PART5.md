@@ -16,7 +16,7 @@ Apresentar o estado real da validação e da operação em linguagem segura, sem
 ### Estados da sessão
 - VALIDATING: apresenta progresso e não afirma que os dados já são válidos.
 - VALIDATION_FAILED: mantém os valores e apresenta resumo e mensagens corrigíveis.
-- ACCESS_DENIED: apresenta uma mensagem genérica e não renderiza os campos.
+- ACCESS_DENIED: apresenta uma mensagem genérica e não renderiza campos nem controlos/estado de rascunho.
 - CONFLICT: informa que a versão mudou e exige atualização antes de nova tentativa.
 - SUBMISSION_FAILED: informa que a gravação não foi confirmada, preserva os valores e permite regressar à edição.
 - SUBMITTING e SUBMITTED mantêm a distinção entre operação em curso e confirmação de persistência pelo módulo.
@@ -29,3 +29,6 @@ O renderer apresenta estados; não concede permissões, não autoriza operaçõe
 
 ### Testes
 Os testes cobrem mensagens conhecidas e desconhecidas, ausência de interpolação de valores, ocultação de campos não visíveis, mascaramento de campos L3 e preservação do destino de navegação apenas para campos não protegidos.
+
+### Correção de segurança da apresentação
+Quando a sessão está em ACCESS_DENIED, o painel de rascunho é omitido, incluindo ações de guardar, recuperar ou descartar. A decisão é testada por uma função pura usada pelo renderer.
