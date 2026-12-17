@@ -678,6 +678,20 @@ object FormDefinitionValidator {
             field.fieldId to field.visibility?.dependsOnFieldId
         }
         if (hasVisibilityCycle(visibilityDependencies)) errors += "VISIBILITY_DEPENDENCY_CYCLE"
+        val relationalDependencies = definition.fields.associate { it.fieldId to mutableListOf<String>() }
+        definition.fields.forEach { field ->
+            field.visibility?.dependsOnFieldId?.let { dependency ->
+                relationalDependencies[dependency]?.add(field.fieldId)
+            }
+        }
+        definition.relationalRules.filter { it.operator in setOf(
+            FormRelationalOperator.REQUIRED_IF_SET,
+            FormRelationalOperator.REQUIRED_IF_EQUALS,
+            FormRelationalOperator.REQUIRED_IF_NOT_EQUALS
+        ) }.forEach { rule ->
+            relationalDependencies[rule.sourceFieldId]?.add(rule.targetFieldId)
+        }
+        if (hasDependencyCycle(relationalDependencies)) errors += "RELATIONAL_DEPENDENCY_CYCLE"
 
         val allRules = definition.validationRules + definition.fields.flatMap { it.validationRules }
         if (allRules.size + definition.relationalRules.size > MAX_RULES) {
@@ -769,15 +783,19 @@ object FormDefinitionValidator {
     )
     private val OPTION_BACKED_SELECTION_TYPES = SELECTION_FIELD_TYPES
 
-    private fun hasVisibilityCycle(dependencies: Map<String, String?>): Boolean {
+    private fun hasVisibilityCycle(dependencies: Map<String, String?>): Boolean =
+        hasDependencyCycle(dependencies.mapValues { (_, dependency) ->
+            dependency?.let(::listOf).orEmpty()
+        })
+
+    private fun hasDependencyCycle(dependencies: Map<String, List<String>>): Boolean {
         val visiting = mutableSetOf<String>()
         val visited = mutableSetOf<String>()
         fun visit(fieldId: String): Boolean {
             if (fieldId in visiting) return true
             if (fieldId in visited) return false
             visiting += fieldId
-            val dependency = dependencies[fieldId]
-            if (dependency != null && visit(dependency)) return true
+            if (dependencies[fieldId].orEmpty().any(::visit)) return true
             visiting -= fieldId
             visited += fieldId
             return false

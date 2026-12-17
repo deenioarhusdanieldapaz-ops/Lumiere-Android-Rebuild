@@ -131,16 +131,27 @@ object FormValidationEngine {
             return FormRelationalEvaluationResult.Rejected(listOf("UNKNOWN_VALUE_FIELD_ID"))
         }
         val visible = definition.visibleFieldIds(values)
+        val individual = validateIndividual(definition, values)
+        if (individual is FormIndividualValidationResult.Rejected) {
+            return FormRelationalEvaluationResult.Rejected(individual.reasons)
+        }
+        val individualStates = (individual as FormIndividualValidationResult.Completed)
+            .fields.associate { it.fieldId to it.state }
         val evaluations = definition.relationalRules.map { rule ->
-            val sourceField = fields.getValue(rule.sourceFieldId)
-            val targetField = fields.getValue(rule.targetFieldId)
             val source = values[rule.sourceFieldId]
             val target = values[rule.targetFieldId]
+            val conditional = rule.operator in setOf(
+                FormRelationalOperator.REQUIRED_IF_SET,
+                FormRelationalOperator.REQUIRED_IF_EQUALS,
+                FormRelationalOperator.REQUIRED_IF_NOT_EQUALS
+            )
+            val sourceInvalid = individualStates[rule.sourceFieldId] != FormFieldValidationState.VALID
+            val targetInvalid = individualStates[rule.targetFieldId] != FormFieldValidationState.VALID &&
+                !(conditional && empty(target))
             val stateAndCode = when {
                 rule.sourceFieldId !in visible || rule.targetFieldId !in visible ->
                     FormRelationalEvaluationState.NOT_APPLICABLE to null
-                !relationalOperandValid(sourceField, source) ||
-                    !relationalOperandValid(targetField, target) ->
+                sourceInvalid || targetInvalid ->
                     FormRelationalEvaluationState.PENDING to null
                 rule.operator in setOf(
                     FormRelationalOperator.REQUIRED_IF_SET,
@@ -178,18 +189,6 @@ object FormValidationEngine {
         return FormRelationalEvaluationResult.Completed(
             Collections.unmodifiableList(ArrayList(evaluations))
         )
-    }
-
-    private fun relationalOperandValid(field: FormFieldDefinition, value: FormValue?): Boolean {
-        if (value == null || empty(value)) return true
-        if (!bounded(value) || !FormFieldValueCompatibility.accepts(field.type, value)) return false
-        if (value is FormValue.Selection) {
-            return value.selectedIds.distinct().size == value.selectedIds.size &&
-                value.selectedIds.all { selected -> field.formatting.options.any { it.optionId == selected } } &&
-                (field.type !in setOf(FormFieldType.SINGLE_SELECTION, FormFieldType.EXCLUSIVE_OPTIONS) ||
-                    value.selectedIds.size <= 1)
-        }
-        return true
     }
 
     private fun validateInternal(

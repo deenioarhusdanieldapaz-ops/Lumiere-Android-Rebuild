@@ -664,6 +664,32 @@ class FormValidationEngineTest {
     }
 
     @Test
+    fun rejectsCyclesAcrossVisibilityAndConditionalRelationalDependencies() {
+        val form = definition(
+            listOf(
+                field(
+                    "first",
+                    visibility = FormVisibilityRule(
+                        "second", FormVisibilityOperator.IS_SET
+                    )
+                ),
+                field("second")
+            ),
+            relational = listOf(FormRelationalRule(
+                "second.requires.first",
+                "first",
+                FormRelationalOperator.REQUIRED_IF_SET,
+                "second",
+                code = "DEPENDENCY_MISSING"
+            ))
+        )
+        val result = FormValidationEngine.evaluateRelationalRules(form, emptyMap())
+        assertTrue(result is FormRelationalEvaluationResult.Rejected)
+        assertTrue((result as FormRelationalEvaluationResult.Rejected)
+            .reasons.contains("RELATIONAL_DEPENDENCY_CYCLE"))
+    }
+
+    @Test
     fun relationalEvaluationRejectsIncompatibleCurrenciesAndUnitsAtDefinitionBoundary() {
         val currencyForm = definition(
             listOf(
