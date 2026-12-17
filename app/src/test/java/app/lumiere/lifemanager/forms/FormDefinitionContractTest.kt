@@ -703,8 +703,12 @@ class FormDefinitionContractTest {
         val value = definition(listOf(source, target)).copy(
             relationalRules = listOf(
                 FormRelationalRule(
-                    "category.required", "category", FormRelationalOperator.REQUIRED_IF_EQUALS,
-                    "note", FormValue.Selection(mutableExpectedIds), "NOTE_REQUIRED"
+                    ruleId = "category.required",
+                    sourceFieldId = "category",
+                    operator = FormRelationalOperator.REQUIRED_IF_EQUALS,
+                    targetFieldId = "note",
+                    expectedValue = FormValue.Selection(mutableExpectedIds),
+                    code = "NOTE_REQUIRED"
                 )
             )
         )
