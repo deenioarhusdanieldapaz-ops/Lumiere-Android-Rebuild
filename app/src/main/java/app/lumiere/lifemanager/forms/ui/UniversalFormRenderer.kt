@@ -36,6 +36,7 @@ import app.lumiere.lifemanager.forms.ui.components.LumiereCheckboxField
 import app.lumiere.lifemanager.forms.ui.components.LumiereEmptyState
 import app.lumiere.lifemanager.forms.ui.components.LumiereErrorState
 import app.lumiere.lifemanager.forms.ui.components.LumiereInlineMessage
+import app.lumiere.lifemanager.forms.ui.components.LumiereLoadingState
 import app.lumiere.lifemanager.forms.ui.components.LumiereMultiSelectionField
 import app.lumiere.lifemanager.forms.ui.components.LumiereNumberField
 import app.lumiere.lifemanager.forms.ui.components.LumiereReferenceField
@@ -81,12 +82,8 @@ fun LumiereUniversalFormRenderer(
 
     val safeDefinition = (validation as? FormDefinitionValidation.Valid)?.snapshot
     if (safeDefinition == null) {
-        val reasons = (validation as? FormDefinitionValidation.Invalid)
-            ?.reasons
-            ?.joinToString()
-            ?: "FORM_DEFINITION_INVALID"
         LumiereErrorState(
-            message = reasons,
+            message = "Não foi possível carregar este formulário. Verifique a definição e tente novamente.",
             modifier = modifier
         )
         return
@@ -98,7 +95,7 @@ fun LumiereUniversalFormRenderer(
         session.values.keys != safeDefinition.fields.map { it.fieldId }.toSet()
     ) {
         LumiereErrorState(
-            message = "FORM_SESSION_DEFINITION_MISMATCH",
+            message = "A sessão deste formulário não corresponde à versão atual. Reabra o formulário.",
             modifier = modifier
         )
         return
@@ -110,8 +107,18 @@ fun LumiereUniversalFormRenderer(
     val visibleFieldIds = remember(safeDefinition, session.values) {
         safeDefinition.visibleFieldIds(session.values)
     }
-    val editable = session.status == app.lumiere.lifemanager.forms.domain.FormSessionStatus.EDITING ||
-        session.status == app.lumiere.lifemanager.forms.domain.FormSessionStatus.VALIDATION_FAILED
+    val editable = session.status == FormSessionStatus.EDITING ||
+        session.status == FormSessionStatus.VALIDATION_FAILED
+    val issuePresentations = session.issues
+        .filter { it.fieldId == null || it.fieldId in visibleFieldIds }
+        .map { issue ->
+            val field = issue.fieldId?.let { id -> safeDefinition.fields.firstOrNull { it.fieldId == id } }
+            val protectedField = field?.classification in setOf(FormPrivacyLevel.L2, FormPrivacyLevel.L3)
+            FormIssuePresentation(
+                fieldLabel = if (protectedField) "Campo protegido" else field?.label,
+                message = if (protectedField) "Um campo protegido precisa de atenção." else formIssueMessage(issue.code)
+            )
+        }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -130,7 +137,29 @@ fun LumiereUniversalFormRenderer(
             onDiscardDraft = onDiscardDraft
         )
 
+        if (session.status == FormSessionStatus.VALIDATION_FAILED && issuePresentations.isNotEmpty()) {
+            LumiereFormIssueSummary(issues = issuePresentations)
+        }
+
         when (session.status) {
+            FormSessionStatus.VALIDATING -> LumiereLoadingState(
+                message = "A validar os dados. Os valores introduzidos estão preservados."
+            )
+
+            FormSessionStatus.ACCESS_DENIED -> LumiereAlertMessage(
+                title = "Acesso não autorizado",
+                message = "As permissões necessárias não estão disponíveis."
+            )
+
+            FormSessionStatus.CONFLICT -> LumiereAlertMessage(
+                title = "Alterações em conflito",
+                message = "Os dados foram alterados noutro local. Atualize a informação antes de tentar novamente."
+            )
+
+            FormSessionStatus.SUBMISSION_FAILED -> LumiereAlertMessage(
+                title = "Não foi possível guardar",
+                message = "A gravação não foi confirmada. Os valores introduzidos foram preservados; reveja e tente novamente."
+            )
             FormSessionStatus.READY_TO_SUBMIT -> {
                 val review = remember(safeDefinition, session.values, visibleFieldIds) {
                     FormReviewBuilder.build(
@@ -164,7 +193,7 @@ fun LumiereUniversalFormRenderer(
                 val section = orderedSections.singleOrNull()
                 if (section == null) {
                     LumiereErrorState(
-                        message = "QUICK_MODE_SECTION_CONTRACT_INVALID"
+                        message = "A apresentação compacta deste formulário não está disponível."
                     )
                 } else {
                     val fields = safeDefinition.fields.filter {
@@ -269,7 +298,7 @@ fun LumiereUniversalFormRenderer(
 
                 if (orderedSections.size != session.sectionCount || section == null) {
                     LumiereErrorState(
-                        message = "MULTI_STEP_SECTION_STATE_INVALID"
+                        message = "Não foi possível determinar a etapa atual do formulário."
                     )
                 } else {
                     Text(
@@ -327,7 +356,7 @@ fun LumiereUniversalFormRenderer(
                     }
 
                     session.issues.filter { it.fieldId == null }.forEach { issue ->
-                        LumiereInlineMessage(issue.code, isError = true)
+                        LumiereInlineMessage(formIssueMessage(issue.code), isError = true)
                     }
 
                     Row(
@@ -406,7 +435,7 @@ private fun LumiereFormFieldRenderer(
     searchResults: List<LumiereSearchResult>,
     onSearch: ((String) -> Unit)?
 ) {
-    val errorMessage = issueCodes.firstOrNull()
+    val errorMessage = issueCodes.firstOrNull()?.let(::formIssueMessage)
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(LumiereSpacing.xs)
