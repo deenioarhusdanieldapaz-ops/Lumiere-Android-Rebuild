@@ -6,6 +6,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.util.Collections
+import java.util.LinkedHashMap
 
 private const val MAX_VALIDATION_VALUES = 256
 private const val MAX_VALIDATION_TEXT_CODE_POINTS = 16_384
@@ -524,9 +525,12 @@ object FormValidationEngine {
             return FormValidationSessionResult.Rejected(individual.reasons)
         }
         val fieldResults = (individual as FormIndividualValidationResult.Completed).fields
-        val inaccessibleIds = fieldResults.filter {
-            it.state == FormFieldValidationState.ACCESS_DENIED ||
-                it.state == FormFieldValidationState.UNAVAILABLE
+        val inaccessibleIds = safeDefinition.fields.filter { field ->
+            val explicit = accessStates[field.fieldId]
+            explicit == FormFieldAccessState.DENIED ||
+                explicit == FormFieldAccessState.UNAVAILABLE ||
+                (explicit == null && field.classification in
+                    setOf(FormPrivacyLevel.L2, FormPrivacyLevel.L3))
         }.map { it.fieldId }.toSet()
         val validationValues = validating.values.filterKeys { it !in inaccessibleIds }
         val validation = validateInternal(

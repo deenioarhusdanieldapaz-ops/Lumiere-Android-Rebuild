@@ -1144,10 +1144,10 @@ class FormValidationEngineTest {
             as FormValidationSessionResult.Completed
         assertEquals(FormSessionStatus.VALIDATION_FAILED, missing.session.status)
         assertTrue(missing.issues.any { it.fieldId == "file" && it.code == "ATTACHMENT_VALIDATION_UNAVAILABLE" })
-        val policy = FormAttachmentPolicy(
+        val policy = app.lumiere.lifemanager.forms.domain.FormAttachmentPolicy(
             allowedMimeTypes = setOf("application/pdf"), maxBytes = 10_000
         )
-        val evidence = FormAttachmentEvidence(
+        val evidence = app.lumiere.lifemanager.forms.domain.FormAttachmentEvidence(
             providerId = "storage", referenceId = "file-1", mimeType = "application/pdf",
             sizeBytes = 512, sha256 = "a".repeat(64), ownerVerified = true, integrityVerified = true
         )
