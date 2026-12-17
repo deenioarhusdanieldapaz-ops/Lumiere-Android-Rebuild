@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -21,6 +22,7 @@ import app.lumiere.lifemanager.forms.domain.FormSessionIssue
 
 /** Safe, user-facing validation issue. It never carries submitted values or raw codes. */
 internal data class FormIssuePresentation(
+    val fieldId: String?,
     val fieldLabel: String?,
     val message: String
 )
@@ -39,6 +41,7 @@ internal fun formIssuePresentations(
             val protectedField = field?.classification == FormPrivacyLevel.L2 ||
                 field?.classification == FormPrivacyLevel.L3
             FormIssuePresentation(
+                fieldId = if (protectedField) null else field?.fieldId,
                 fieldLabel = if (protectedField) "Campo protegido" else field?.label,
                 message = if (protectedField) {
                     "Um campo protegido precisa de atenção."
@@ -82,7 +85,8 @@ internal fun formIssueMessage(code: String): String = when (code) {
 @Composable
 internal fun LumiereFormIssueSummary(
     issues: List<FormIssuePresentation>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onNavigateToField: ((String) -> Unit)? = null
 ) {
     if (issues.isEmpty()) return
     Surface(
@@ -114,6 +118,11 @@ internal fun LumiereFormIssueSummary(
                             Text(it, style = MaterialTheme.typography.labelMedium, color = LumiereColors.Gold)
                         }
                         Text(issue.message, style = MaterialTheme.typography.bodySmall)
+                        if (issue.fieldId != null && onNavigateToField != null) {
+                            Button(onClick = { onNavigateToField(issue.fieldId) }) {
+                                Text("Ir para campo")
+                            }
+                        }
                     }
                 }
             }

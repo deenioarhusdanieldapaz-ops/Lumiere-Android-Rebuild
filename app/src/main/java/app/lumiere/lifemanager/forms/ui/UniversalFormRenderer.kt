@@ -74,7 +74,9 @@ fun LumiereUniversalFormRenderer(
     onDiscardDraft: ((String) -> Unit)? = null,
     onSelectReference: ((fieldId: String, type: FormFieldType) -> Unit)? = null,
     searchResults: Map<String, List<LumiereSearchResult>> = emptyMap(),
-    onSearch: ((fieldId: String, query: String) -> Unit)? = null
+    onSearch: ((fieldId: String, query: String) -> Unit)? = null,
+    /** Optional host callback that focuses or navigates to a field from the error summary. */
+    onFocusField: ((fieldId: String) -> Unit)? = null
 ) {
     val validation = remember(definition) {
         FormDefinitionValidator.validateAndSnapshot(definition)
@@ -133,7 +135,7 @@ fun LumiereUniversalFormRenderer(
         )
 
         if (session.status == FormSessionStatus.VALIDATION_FAILED && issuePresentations.isNotEmpty()) {
-            LumiereFormIssueSummary(issues = issuePresentations)
+            LumiereFormIssueSummary(issues = issuePresentations, onNavigateToField = onFocusField)
         }
 
         when (session.status) {
