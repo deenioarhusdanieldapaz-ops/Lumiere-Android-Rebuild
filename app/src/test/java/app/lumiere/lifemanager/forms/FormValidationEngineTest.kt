@@ -1095,4 +1095,69 @@ class FormValidationEngineTest {
         assertEquals("INVALID_FORMAT", result.issues.single().code)
     }
 
+    @Test
+    fun sessionValidationRequiresExplicitAccessForL3Fields() {
+        val form = definition(listOf(field("secret", required = true, classification = FormPrivacyLevel.L3)))
+        val created = FormSessionStateMachine.create(form) as FormSessionCreation.Created
+        val initialized = FormSessionStateMachine.transition(
+            created.session, FormSessionEvent.InitializationCompleted
+        ) as app.lumiere.lifemanager.forms.domain.FormSessionTransition.Accepted
+        val edited = FormSessionStateMachine.transition(
+            initialized.session, FormSessionEvent.FieldValueChanged("secret", FormValue.Text("private"))
+        ) as app.lumiere.lifemanager.forms.domain.FormSessionTransition.Accepted
+        val result = FormValidationEngine.validateSession(form, edited.session)
+            as FormValidationSessionResult.Completed
+        assertEquals(FormSessionStatus.VALIDATION_FAILED, result.session.status)
+        assertTrue(result.issues.any { it.fieldId == "secret" && it.code == "FIELD_ACCESS_UNAVAILABLE" })
+    }
+
+    @Test
+    fun sessionValidationAcceptsL3OnlyWithExplicitGrantedAccess() {
+        val form = definition(listOf(field("secret", required = true, classification = FormPrivacyLevel.L3)))
+        val created = FormSessionStateMachine.create(form) as FormSessionCreation.Created
+        val initialized = FormSessionStateMachine.transition(
+            created.session, FormSessionEvent.InitializationCompleted
+        ) as app.lumiere.lifemanager.forms.domain.FormSessionTransition.Accepted
+        val edited = FormSessionStateMachine.transition(
+            initialized.session, FormSessionEvent.FieldValueChanged("secret", FormValue.Text("private"))
+        ) as app.lumiere.lifemanager.forms.domain.FormSessionTransition.Accepted
+        val result = FormValidationEngine.validateSession(
+            form, edited.session,
+            accessStates = mapOf("secret" to app.lumiere.lifemanager.forms.domain.FormFieldAccessState.GRANTED)
+        ) as FormValidationSessionResult.Completed
+        assertEquals(FormSessionStatus.READY_TO_SUBMIT, result.session.status)
+        assertTrue(result.issues.isEmpty())
+    }
+
+    @Test
+    fun sessionValidationRequiresOwnerEvidenceForAttachments() {
+        val form = definition(listOf(field("file", FormFieldType.ATTACHMENT, required = true)))
+        val created = FormSessionStateMachine.create(form) as FormSessionCreation.Created
+        val initialized = FormSessionStateMachine.transition(
+            created.session, FormSessionEvent.InitializationCompleted
+        ) as app.lumiere.lifemanager.forms.domain.FormSessionTransition.Accepted
+        val edited = FormSessionStateMachine.transition(
+            initialized.session,
+            FormSessionEvent.FieldValueChanged("file", FormValue.Reference("storage", "file-1", "attachment"))
+        ) as app.lumiere.lifemanager.forms.domain.FormSessionTransition.Accepted
+        val missing = FormValidationEngine.validateSession(form, edited.session)
+            as FormValidationSessionResult.Completed
+        assertEquals(FormSessionStatus.VALIDATION_FAILED, missing.session.status)
+        assertTrue(missing.issues.any { it.fieldId == "file" && it.code == "ATTACHMENT_VALIDATION_UNAVAILABLE" })
+        val policy = FormAttachmentPolicy(
+            allowedMimeTypes = setOf("application/pdf"), maxBytes = 10_000
+        )
+        val evidence = FormAttachmentEvidence(
+            providerId = "storage", referenceId = "file-1", mimeType = "application/pdf",
+            sizeBytes = 512, sha256 = "a".repeat(64), ownerVerified = true, integrityVerified = true
+        )
+        val verified = FormValidationEngine.validateSession(
+            form, edited.session,
+            attachmentPolicies = mapOf("file" to policy),
+            attachmentEvidence = mapOf("file" to evidence)
+        ) as FormValidationSessionResult.Completed
+        assertEquals(FormSessionStatus.READY_TO_SUBMIT, verified.session.status)
+        assertTrue(verified.issues.isEmpty())
+    }
+
 }

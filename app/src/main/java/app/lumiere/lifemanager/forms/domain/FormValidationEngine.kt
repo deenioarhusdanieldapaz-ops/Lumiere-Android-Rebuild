@@ -355,6 +355,14 @@ object FormValidationEngine {
         if (accessStates.keys.any { id -> definition.fields.none { it.fieldId == id } }) {
             return FormIndividualValidationResult.Rejected(listOf("UNKNOWN_ACCESS_FIELD_ID"))
         }
+        val effectiveAccessStates = LinkedHashMap(accessStates)
+        definition.fields.forEach { field ->
+            if (field.classification in setOf(FormPrivacyLevel.L2, FormPrivacyLevel.L3) &&
+                field.fieldId !in effectiveAccessStates
+            ) {
+                effectiveAccessStates[field.fieldId] = FormFieldAccessState.UNAVAILABLE
+            }
+        }
         if (attachmentPolicies.keys.any { id ->
                 definition.fields.none { it.fieldId == id && it.type in ATTACHMENT_FIELD_TYPES }
             } || attachmentEvidence.keys.any { id ->
@@ -371,7 +379,7 @@ object FormValidationEngine {
         }
         // Access is resolved by the owning module. Denied/unavailable fields are excluded
         // from value parsing and field rules, not merely hidden after diagnostics are produced.
-        val excludedFieldIds = accessStates
+        val excludedFieldIds = effectiveAccessStates
             .filterValues { it != FormFieldAccessState.GRANTED }
             .keys
         // Do not let inaccessible values influence visibility, parsing, or validation.
@@ -392,8 +400,8 @@ object FormValidationEngine {
                 val results = definition.fields.asSequence()
                     .filter { sectionId == null || it.sectionId == sectionId }
                     .map { field ->
-                        val externallyUnavailable = accessStates[field.fieldId] == FormFieldAccessState.DENIED ||
-                            accessStates[field.fieldId] == FormFieldAccessState.UNAVAILABLE
+                        val externallyUnavailable = effectiveAccessStates[field.fieldId] == FormFieldAccessState.DENIED ||
+                            effectiveAccessStates[field.fieldId] == FormFieldAccessState.UNAVAILABLE
                         val attachmentIssue = if (externallyUnavailable || field.fieldId !in visible) {
                             null
                         } else attachmentIssue(
@@ -409,16 +417,16 @@ object FormValidationEngine {
                             else -> issuesByField[field.fieldId].orEmpty()
                         }
                         val state = when {
-                            accessStates[field.fieldId] == FormFieldAccessState.DENIED ->
+                            effectiveAccessStates[field.fieldId] == FormFieldAccessState.DENIED ->
                                 FormFieldValidationState.ACCESS_DENIED
-                            accessStates[field.fieldId] == FormFieldAccessState.UNAVAILABLE ->
+                            effectiveAccessStates[field.fieldId] == FormFieldAccessState.UNAVAILABLE ->
                                 FormFieldValidationState.UNAVAILABLE
                             field.fieldId !in visible -> FormFieldValidationState.NOT_APPLICABLE
                             attachmentIssue == "ATTACHMENT_VALIDATION_UNAVAILABLE" ->
                                 FormFieldValidationState.UNAVAILABLE
                             fieldIssues.any { it.code == "VALIDATION_UNAVAILABLE" } ->
                                 FormFieldValidationState.UNAVAILABLE
-                            fieldIssues.isNotEmpty() && accessStates[field.fieldId] != FormFieldAccessState.DENIED ->
+                            fieldIssues.isNotEmpty() && effectiveAccessStates[field.fieldId] != FormFieldAccessState.DENIED ->
                                 FormFieldValidationState.INVALID
                             else -> FormFieldValidationState.VALID
                         }
@@ -470,7 +478,10 @@ object FormValidationEngine {
     /** Runs validation through the existing reducer and its official session states. */
     fun validateSession(
         definition: FormDefinition,
-        session: FormSessionSnapshot
+        session: FormSessionSnapshot,
+        accessStates: Map<String, FormFieldAccessState> = emptyMap(),
+        attachmentPolicies: Map<String, FormAttachmentPolicy> = emptyMap(),
+        attachmentEvidence: Map<String, FormAttachmentEvidence> = emptyMap()
     ): FormValidationSessionResult {
         if (session.formId != definition.formId || session.moduleId != definition.moduleId ||
             session.schemaVersion != definition.schemaVersion
@@ -501,21 +512,60 @@ object FormValidationEngine {
             return FormValidationSessionResult.Rejected(listOf("UNKNOWN_VALIDATION_SECTION"))
         }
         val isFinalStep = !isMultiStep || validating.currentSectionIndex == orderedSections.lastIndex
-        return when (val result = validate(safeDefinition, validating.values, activeSectionId)) {
-            is FormValidationResult.Rejected -> FormValidationSessionResult.Rejected(result.reasons)
+        val individual = validateIndividual(
+            safeDefinition,
+            validating.values,
+            sectionId = activeSectionId,
+            accessStates = accessStates,
+            attachmentPolicies = attachmentPolicies,
+            attachmentEvidence = attachmentEvidence
+        )
+        if (individual is FormIndividualValidationResult.Rejected) {
+            return FormValidationSessionResult.Rejected(individual.reasons)
+        }
+        val fieldResults = (individual as FormIndividualValidationResult.Completed).fields
+        val inaccessibleIds = fieldResults.filter {
+            it.state == FormFieldValidationState.ACCESS_DENIED ||
+                it.state == FormFieldValidationState.UNAVAILABLE
+        }.map { it.fieldId }.toSet()
+        val validationValues = validating.values.filterKeys { it !in inaccessibleIds }
+        val validation = validateInternal(
+            safeDefinition,
+            validationValues,
+            activeSectionId,
+            includeRelationalRules = true,
+            excludedFieldIds = inaccessibleIds
+        )
+        when (validation) {
+            is FormValidationResult.Rejected ->
+                FormValidationSessionResult.Rejected(validation.reasons)
             is FormValidationResult.Completed -> {
+                val accessAndFieldIssues = fieldResults.flatMap { field ->
+                    when (field.state) {
+                        FormFieldValidationState.ACCESS_DENIED ->
+                            listOf(FormSessionIssue(field.fieldId, "FIELD_ACCESS_DENIED"))
+                        FormFieldValidationState.UNAVAILABLE ->
+                            listOf(FormSessionIssue(
+                                field.fieldId,
+                                field.issues.firstOrNull()?.code ?: "FIELD_ACCESS_UNAVAILABLE"
+                            ))
+                        else -> field.issues
+                    }
+                }
+                val combinedIssues = (validation.issues + accessAndFieldIssues)
+                    .distinctBy { it.fieldId to it.code }
                 val finished = FormSessionStateMachine.transition(
                     validating,
                     FormSessionEvent.ValidationFinished(
-                        issues = result.issues,
+                        issues = combinedIssues,
                         validatedSectionIndex = if (isMultiStep) validating.currentSectionIndex else null,
                         isFinalStep = isFinalStep,
-                        validationReceipt = if (result.issues.isEmpty()) successfulValidationReceipt else null
+                        validationReceipt = if (combinedIssues.isEmpty()) successfulValidationReceipt else null
                     )
                 )
                 when (finished) {
                     is FormSessionTransition.Accepted ->
-                        FormValidationSessionResult.Completed(finished.session, result.issues)
+                        FormValidationSessionResult.Completed(finished.session, combinedIssues)
                     is FormSessionTransition.Rejected ->
                         FormValidationSessionResult.Rejected(listOf(finished.reason))
                 }

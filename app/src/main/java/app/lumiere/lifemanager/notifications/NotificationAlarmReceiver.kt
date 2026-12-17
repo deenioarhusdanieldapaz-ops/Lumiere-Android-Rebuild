@@ -117,6 +117,8 @@ class NotificationAlarmReceiver : BroadcastReceiver() {
             true -> Unit
         }
 
+        if (!authorizeL3OrBlock(app, schedule, NotificationScheduleState.SCHEDULED)) return
+
         val claimed = manager.withOperation { session ->
             session.database.notificationScheduleDao().claimForDelivery(
                 scheduleId = scheduleId,
@@ -151,6 +153,8 @@ class NotificationAlarmReceiver : BroadcastReceiver() {
                 }
                 true -> Unit
             }
+
+            if (!authorizeL3OrBlock(app, schedule, NotificationScheduleState.DELIVERING)) return
 
             val channelBlockReason = getChannelBlockReason(context, schedule.channelId)
             if (channelBlockReason != null) {
@@ -206,6 +210,23 @@ class NotificationAlarmReceiver : BroadcastReceiver() {
             )
             throw error
         }
+    }
+
+    private suspend fun authorizeL3OrBlock(
+        app: LumiereApplication,
+        schedule: NotificationScheduleEntity,
+        expectedState: NotificationScheduleState
+    ): Boolean {
+        if (schedule.privacyLevel.canonical() != NotificationPrivacyLevel.L3) return true
+        val reason = when (NotificationL3AuthorizationProviders.authorize(schedule)) {
+            NotificationL3AuthorizationResult.AUTHORIZED -> return true
+            NotificationL3AuthorizationResult.DENIED ->
+                NotificationBlockReasons.L3_AUTHORIZATION_DENIED
+            NotificationL3AuthorizationResult.UNAVAILABLE ->
+                NotificationBlockReasons.L3_AUTHORIZATION_UNAVAILABLE
+        }
+        markBlocked(app, schedule.scheduleId, expectedState, reason)
+        return false
     }
 
     private fun buildNotification(
