@@ -140,19 +140,33 @@ object FormValidationEngine {
         val evaluations = definition.relationalRules.map { rule ->
             val source = values[rule.sourceFieldId]
             val target = values[rule.targetFieldId]
+            val aggregateOperands = listOf(rule.sourceFieldId) + rule.additionalSourceFieldIds
+            val aggregate = rule.operator == FormRelationalOperator.SUM_EQUALS_TARGET
             val conditional = rule.operator in setOf(
                 FormRelationalOperator.REQUIRED_IF_SET,
                 FormRelationalOperator.REQUIRED_IF_EQUALS,
                 FormRelationalOperator.REQUIRED_IF_NOT_EQUALS
             )
-            val sourceInvalid = individualStates[rule.sourceFieldId] != FormFieldValidationState.VALID
+            val sourceInvalid = aggregateOperands.any { individualStates[it] != FormFieldValidationState.VALID }
             val targetInvalid = individualStates[rule.targetFieldId] != FormFieldValidationState.VALID &&
                 !(conditional && empty(target))
             val stateAndCode = when {
-                rule.sourceFieldId !in visible || rule.targetFieldId !in visible ->
+                aggregateOperands.any { it !in visible } || rule.targetFieldId !in visible ->
                     FormRelationalEvaluationState.NOT_APPLICABLE to null
                 sourceInvalid || targetInvalid ->
                     FormRelationalEvaluationState.PENDING to null
+                aggregate && (sourceInvalid || targetInvalid) ->
+                    FormRelationalEvaluationState.PENDING to null
+                aggregate && (aggregateOperands.any { empty(values[it]) } || empty(target)) ->
+                    FormRelationalEvaluationState.PENDING to null
+                aggregate -> {
+                    val total = aggregateOperands.mapNotNull { number(values[it]!!) }
+                        .fold(BigDecimal.ZERO, BigDecimal::add)
+                    val expected = number(target!!)
+                    if (expected != null && total.compareTo(expected) == 0)
+                        FormRelationalEvaluationState.VALID to null
+                    else FormRelationalEvaluationState.INVALID to rule.code
+                }
                 rule.operator in setOf(
                     FormRelationalOperator.REQUIRED_IF_SET,
                     FormRelationalOperator.REQUIRED_IF_EQUALS,
@@ -279,12 +293,24 @@ object FormValidationEngine {
                 val targetIndex = sectionIndexes[fields.getValue(rule.targetFieldId).sectionId] ?: return@forEach
                 if (maxOf(sourceIndex, targetIndex) != sectionIndexes[sectionId]) return@forEach
             }
-            if (rule.sourceFieldId !in visibleFieldIds || rule.targetFieldId !in visibleFieldIds ||
-                rule.sourceFieldId in invalidValueFields || rule.targetFieldId in invalidValueFields
+            val aggregateOperands = listOf(rule.sourceFieldId) + rule.additionalSourceFieldIds
+            if (aggregateOperands.any { it !in visibleFieldIds || it in invalidValueFields } ||
+                rule.targetFieldId !in visibleFieldIds || rule.targetFieldId in invalidValueFields
             ) return@forEach
             val source = current[rule.sourceFieldId]
             val target = current[rule.targetFieldId]
             when (rule.operator) {
+                FormRelationalOperator.SUM_EQUALS_TARGET -> {
+                    val operands = aggregateOperands.map { current[it] }
+                    if (operands.none(::empty) && !empty(target)) {
+                        val total = operands.mapNotNull { number(it!!) }
+                            .fold(BigDecimal.ZERO, BigDecimal::add)
+                        val expected = number(target!!)
+                        if (expected == null || total.compareTo(expected) != 0) {
+                            issues += FormSessionIssue(rule.targetFieldId, rule.code)
+                        }
+                    }
+                }
                 FormRelationalOperator.REQUIRED_IF_SET,
                 FormRelationalOperator.REQUIRED_IF_EQUALS,
                 FormRelationalOperator.REQUIRED_IF_NOT_EQUALS -> {
@@ -592,6 +618,7 @@ object FormValidationEngine {
     }
 
     private fun relationalMatch(left: FormValue, right: FormValue, operator: FormRelationalOperator): Boolean {
+        if (operator == FormRelationalOperator.SUM_EQUALS_TARGET) return false
         if (operator == FormRelationalOperator.CONTAINS) return when {
             left is FormValue.Text && right is FormValue.Text -> left.value.contains(right.value)
             left is FormValue.Selection && right is FormValue.Text -> right.value in left.selectedIds

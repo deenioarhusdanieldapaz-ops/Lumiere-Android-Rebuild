@@ -101,6 +101,7 @@ data class FormValidationRule(
 enum class FormRelationalOperator {
     EQUALS, NOT_EQUALS, LESS_THAN, LESS_THAN_OR_EQUAL,
     GREATER_THAN, GREATER_THAN_OR_EQUAL, CONTAINS,
+    SUM_EQUALS_TARGET,
     REQUIRED_IF_SET, REQUIRED_IF_EQUALS, REQUIRED_IF_NOT_EQUALS
 }
 
@@ -113,6 +114,8 @@ data class FormRelationalRule(
     val targetFieldId: String,
     /** Typed constant used only by REQUIRED_IF_EQUALS / REQUIRED_IF_NOT_EQUALS. */
     val expectedValue: FormValue? = null,
+    /** Additional numeric operands for SUM_EQUALS_TARGET; sourceFieldId is the first operand. */
+    val additionalSourceFieldIds: List<String> = emptyList(),
     /** Safe diagnostic code; never contains a submitted value. */
     val code: String
 )
@@ -224,7 +227,10 @@ fun FormDefinition.immutableSnapshot(): FormDefinition {
         fields = immutableList(frozenFields),
         validationRules = immutableList(validationRules.map(::freezeRule)),
         relationalRules = immutableList(relationalRules.map { rule ->
-            rule.copy(expectedValue = freezeValue(rule.expectedValue))
+            rule.copy(
+                expectedValue = freezeValue(rule.expectedValue),
+                additionalSourceFieldIds = immutableList(rule.additionalSourceFieldIds)
+            )
         })
     )
 }
@@ -738,9 +744,31 @@ object FormDefinitionValidator {
             }
             if (rule.sourceFieldId == rule.targetFieldId) errors += "RELATIONAL_FIELDS_MUST_DIFFER"
             if (!FORM_SESSION_CODE_FORMS.matches(rule.code)) errors += "INVALID_RELATIONAL_RULE_CODE"
+            val aggregateOperands = listOf(rule.sourceFieldId) + rule.additionalSourceFieldIds
+            if (rule.additionalSourceFieldIds.size > MAX_FIELDS ||
+                rule.additionalSourceFieldIds.any { !validId(it) || it !in fieldIds } ||
+                aggregateOperands.distinct().size != aggregateOperands.size ||
+                rule.targetFieldId in aggregateOperands
+            ) errors += "INVALID_RELATIONAL_OPERANDS"
+            if (rule.operator == FormRelationalOperator.SUM_EQUALS_TARGET) {
+                if (aggregateOperands.size < 2) errors += "RELATIONAL_AGGREGATE_REQUIRES_MULTIPLE_OPERANDS"
+                if (rule.expectedValue != null) errors += "UNEXPECTED_RELATIONAL_EXPECTED_VALUE"
+                val targetField = definition.fields.firstOrNull { it.fieldId == rule.targetFieldId }
+                if (targetField != null && aggregateOperands.all { it in fieldIds }) {
+                    aggregateOperands.mapNotNull { id -> definition.fields.firstOrNull { it.fieldId == id } }
+                        .forEach { operand ->
+                            if (!areRelationalTypesCompatible(operand, targetField, FormRelationalOperator.EQUALS)) {
+                                errors += "RELATIONAL_FIELD_TYPE_MISMATCH"
+                            }
+                        }
+                }
+            } else if (rule.additionalSourceFieldIds.isNotEmpty()) {
+                errors += "UNEXPECTED_RELATIONAL_OPERANDS"
+            }
             val source = definition.fields.firstOrNull { it.fieldId == rule.sourceFieldId }
             val target = definition.fields.firstOrNull { it.fieldId == rule.targetFieldId }
             when (rule.operator) {
+                FormRelationalOperator.SUM_EQUALS_TARGET -> Unit
                 FormRelationalOperator.REQUIRED_IF_SET -> {
                     if (rule.expectedValue != null) errors += "UNEXPECTED_RELATIONAL_EXPECTED_VALUE"
                 }

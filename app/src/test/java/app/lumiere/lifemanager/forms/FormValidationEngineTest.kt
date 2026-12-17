@@ -785,6 +785,64 @@ class FormValidationEngineTest {
         )
     }
 
+
+    @Test
+    fun aggregateRelationalRuleSumsMultipleCompatibleOperandsWithoutMutatingInput() {
+        val form = definition(
+            listOf(
+                field("part_a", FormFieldType.CURRENCY),
+                field("part_b", FormFieldType.CURRENCY),
+                field("part_c", FormFieldType.CURRENCY),
+                field("total", FormFieldType.CURRENCY)
+            ),
+            relational = listOf(FormRelationalRule(
+                ruleId = "parts.total",
+                sourceFieldId = "part_a",
+                operator = FormRelationalOperator.SUM_EQUALS_TARGET,
+                targetFieldId = "total",
+                additionalSourceFieldIds = listOf("part_b", "part_c"),
+                code = "RELATION_FAILED"
+            ))
+        )
+        val values = linkedMapOf(
+            "part_a" to FormValue.Decimal("10.10"),
+            "part_b" to FormValue.Decimal("2.20"),
+            "part_c" to FormValue.Decimal("0.70"),
+            "total" to FormValue.Decimal("13.00")
+        )
+        val before = values.toMap()
+        val evaluated = FormValidationEngine.evaluateRelationalRules(form, values)
+            as FormRelationalEvaluationResult.Completed
+        assertEquals(FormRelationalEvaluationState.VALID, evaluated.rules.single().state)
+        assertTrue(issues(FormValidationEngine.validate(form, values)).isEmpty())
+        assertEquals(before, values)
+        values["total"] = FormValue.Decimal("12.99")
+        assertEquals(
+            FormRelationalEvaluationState.INVALID,
+            (FormValidationEngine.evaluateRelationalRules(form, values)
+                as FormRelationalEvaluationResult.Completed).rules.single().state
+        )
+    }
+
+    @Test
+    fun aggregateRelationalRuleRemainsPendingWhenAnyOperandIsMissingOrInvalid() {
+        val form = definition(
+            listOf(
+                field("one", FormFieldType.DECIMAL),
+                field("two", FormFieldType.DECIMAL),
+                field("total", FormFieldType.DECIMAL)
+            ),
+            relational = listOf(FormRelationalRule(
+                "sum.total", "one", FormRelationalOperator.SUM_EQUALS_TARGET, "total",
+                additionalSourceFieldIds = listOf("two"), code = "RELATION_FAILED"
+            ))
+        )
+        val result = FormValidationEngine.evaluateRelationalRules(
+            form, mapOf("one" to FormValue.Decimal("2"), "total" to FormValue.Decimal("5"))
+        ) as FormRelationalEvaluationResult.Completed
+        assertEquals(FormRelationalEvaluationState.PENDING, result.rules.single().state)
+    }
+
     @Test
     fun individualValidationDoesNotRunRelationalRules() {
         val form = definition(
