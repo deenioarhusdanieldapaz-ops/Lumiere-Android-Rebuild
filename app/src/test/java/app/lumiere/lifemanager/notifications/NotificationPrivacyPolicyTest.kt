@@ -59,6 +59,24 @@ class NotificationPrivacyPolicyTest {
     }
 
     @Test
+    fun l3NeverExposesSuppliedContentRegardlessOfLockScreenPreference() {
+        listOf(false, true).forEach { showPrivateContent ->
+            val result = NotificationPrivacyPolicy.resolve(
+                NotificationPrivacyLevel.L3,
+                "Título confidencial",
+                "Mensagem confidencial",
+                showPrivateContent
+            )
+
+            assertEquals(NotificationPrivacyPolicy.GENERIC_TITLE, result.title)
+            assertEquals(NotificationPrivacyPolicy.GENERIC_MESSAGE, result.message)
+            assertEquals(NotificationLockScreenVisibility.SECRET, result.lockScreenVisibility)
+            assertEquals(null, result.publicTitle)
+            assertEquals(null, result.publicMessage)
+        }
+    }
+
+    @Test
     fun legacyPrivacyNamesRemainCompatible() {
         assertEquals(
             NotificationPrivacyLevel.L0,
