@@ -229,7 +229,7 @@ class FormValidationEngineTest {
             definition(listOf(field("duration", FormFieldType.DURATION))),
             mapOf("duration" to FormValue.DurationValue(3, 500_000_000))
         ))
-        assertEquals("VALUE_TYPE_MISMATCH", result.single().code)
+        assertEquals("INVALID_DURATION", result.single().code)
     }
 
     @Test
@@ -523,7 +523,7 @@ class FormValidationEngineTest {
         val wrongType = FormValidationEngine.validate(form, mapOf("amount" to FormValue.Text("10")))
         assertTrue(wrongType is FormValidationResult.Completed)
         assertEquals(
-            "VALUE_TYPE_MISMATCH",
+            "INVALID_FORMAT",
             (wrongType as FormValidationResult.Completed).issues.single().code
         )
     }
