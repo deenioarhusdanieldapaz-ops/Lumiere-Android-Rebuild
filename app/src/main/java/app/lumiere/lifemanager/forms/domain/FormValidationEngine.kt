@@ -540,7 +540,7 @@ object FormValidationEngine {
             includeRelationalRules = true,
             excludedFieldIds = inaccessibleIds
         )
-        when (validation) {
+        return when (validation) {
             is FormValidationResult.Rejected ->
                 FormValidationSessionResult.Rejected(validation.reasons)
             is FormValidationResult.Completed -> {
