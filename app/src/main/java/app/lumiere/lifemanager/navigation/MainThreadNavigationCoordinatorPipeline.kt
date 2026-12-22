@@ -47,7 +47,7 @@ class MainThreadNavigationCoordinatorPipeline(
         destination: NavigationRouteDefinition
     ): NavigationExecutionResult {
         val result = CompletableFuture<NavigationExecutionResult>()
-        val operation = {
+        val operation: () -> Unit = {
             val stateResult = when (destination.contract.routeId) {
                 "global:forms-preview" -> navigationStateManager.execute(
                     operation = NavigationOperation.PUSH,
@@ -66,6 +66,7 @@ class MainThreadNavigationCoordinatorPipeline(
                     NavigationExecutionResult.FAILED
                 }
             )
+            Unit
         }
 
         if (Looper.myLooper() == mainHandler.looper) {
