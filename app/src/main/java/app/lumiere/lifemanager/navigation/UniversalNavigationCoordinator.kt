@@ -200,7 +200,7 @@ class UniversalNavigationCoordinator(
 
             try {
                 executor.execute { process(active) }
-            } catch (_: RuntimeException) {
+            } catch (_: Exception) {
                 finish(
                     active,
                     NavigationRequestState.FAILED,
@@ -289,8 +289,7 @@ class UniversalNavigationCoordinator(
                     return finish(active, NavigationRequestState.FAILED, result(active, NavigationRequestOutcome.INTERNAL_FAILURE, listOf("DESTINATION_PREPARATION_FAILED")))
             }
 
-            if (stopIfCancelled(active)) return
-            transition(active, NavigationRequestState.NAVIGATING)
+            if (!beginNavigation(active)) return
             when (pipeline.navigate(active.request, destination)) {
                 NavigationExecutionResult.NAVIGATED ->
                     finish(active, NavigationRequestState.COMPLETED, result(active, NavigationRequestOutcome.SUCCESS, destinationId = destination.contract.destinationId))
@@ -299,7 +298,7 @@ class UniversalNavigationCoordinator(
                 NavigationExecutionResult.FAILED ->
                     finish(active, NavigationRequestState.FAILED, result(active, NavigationRequestOutcome.INTERNAL_FAILURE, listOf("NAVIGATION_EXECUTION_FAILED"), destination.contract.destinationId))
             }
-        } catch (_: RuntimeException) {
+        } catch (_: Exception) {
             finish(
                 active,
                 NavigationRequestState.FAILED,
@@ -316,6 +315,28 @@ class UniversalNavigationCoordinator(
             result(active, NavigationRequestOutcome.CANCELLED)
         )
         return true
+    }
+
+    /** Atomically closes the cancellation window before the navigation side effect begins. */
+    private fun beginNavigation(active: ActiveRequest): Boolean {
+        synchronized(lock) {
+            if (isTerminal(active.state)) return false
+            if (active.cancellation.isCancelled()) {
+                finish(
+                    active,
+                    NavigationRequestState.CANCELLED,
+                    result(active, NavigationRequestOutcome.CANCELLED)
+                )
+                return false
+            }
+            active.state = NavigationRequestState.NAVIGATING
+            active.aliases.forEach { alias ->
+                stateByRequestId[alias] = NavigationRequestState.NAVIGATING
+                val old = historyByRequestId[alias] ?: emptyList()
+                historyByRequestId[alias] = old + NavigationRequestState.NAVIGATING
+            }
+            return true
+        }
     }
 
     private fun transition(active: ActiveRequest, next: NavigationRequestState) {
