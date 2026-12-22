@@ -20,6 +20,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,6 +42,8 @@ import app.lumiere.lifemanager.navigation.NavigationDestinationType
 import app.lumiere.lifemanager.navigation.NavigationLevel
 import app.lumiere.lifemanager.navigation.NavigationModuleManifest
 import app.lumiere.lifemanager.navigation.NavigationRestorationPolicy
+import app.lumiere.lifemanager.navigation.NavigationRestorationCoordinator
+import app.lumiere.lifemanager.navigation.NavigationRestorationResult
 import app.lumiere.lifemanager.navigation.NavigationReturnPolicy
 import app.lumiere.lifemanager.navigation.NavigationRouteDefinition
 import app.lumiere.lifemanager.navigation.ManifestRegistrationResult
@@ -57,6 +60,7 @@ import app.lumiere.lifemanager.ui.theme.LumiereTheme
 import java.security.SecureRandom
 import java.util.UUID
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 
 private const val HOME_ROUTE = "global:home"
 private const val UNIVERSAL_FORM_PREVIEW_ROUTE = "global:forms-preview"
@@ -64,6 +68,7 @@ private const val UNIVERSAL_FORM_PREVIEW_ROUTE = "global:forms-preview"
 private data class NavigationRuntime(
     val coordinator: UniversalNavigationCoordinator,
     val accessGate: NavigationAccessGate,
+    val restorationCoordinator: NavigationRestorationCoordinator,
     val routes: Map<String, NavigationRouteDefinition>
 )
 
@@ -108,10 +113,36 @@ class MainActivity : ComponentActivity() {
                 createNavigationRuntime(navigationStateManager)
             }
             val navigationCoordinator = navigationRuntime.coordinator
+            val restorationTargetRoute = remember(navController) { mutableStateOf<String?>(null) }
 
             DisposableEffect(navigationStateManager, scope) {
                 navigationStateManager.start(scope)
                 onDispose { navigationStateManager.close() }
+            }
+
+            LaunchedEffect(navController, navigationRuntime) {
+                val restoredRouteId = navController.currentBackStackEntryFlow.first()
+                    .destination.route
+                navigationRuntime.restorationCoordinator.restore(restoredRouteId)
+                    .whenComplete { result, failure ->
+                        Handler(Looper.getMainLooper()).post {
+                            when {
+                                failure != null -> {
+                                    navigationStatus.value =
+                                        "Restauração recusada: falha interna. Conteúdo permanece oculto."
+                                }
+                                result is NavigationRestorationResult.Resolved -> {
+                                    restorationTargetRoute.value = result.destinationRouteId
+                                    navigationStatus.value =
+                                        "Restauração validada: ${result.destinationRouteId}."
+                                }
+                                result is NavigationRestorationResult.Rejected -> {
+                                    navigationStatus.value =
+                                        "Restauração recusada: ${result.reason}. Conteúdo permanece oculto."
+                                }
+                            }
+                        }
+                    }
             }
 
             LumiereTheme {
@@ -120,7 +151,8 @@ class MainActivity : ComponentActivity() {
                         composable(HOME_ROUTE) {
                             AccessControlledDestination(
                                 contract = navigationRuntime.routes.getValue(HOME_ROUTE).contract,
-                                accessGate = navigationRuntime.accessGate
+                                accessGate = navigationRuntime.accessGate,
+                                restorationReady = restorationTargetRoute.value == HOME_ROUTE
                             ) {
                                 Column(
                                     modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -178,7 +210,8 @@ class MainActivity : ComponentActivity() {
                         composable(UNIVERSAL_FORM_PREVIEW_ROUTE) {
                             AccessControlledDestination(
                                 contract = navigationRuntime.routes.getValue(UNIVERSAL_FORM_PREVIEW_ROUTE).contract,
-                                accessGate = navigationRuntime.accessGate
+                                accessGate = navigationRuntime.accessGate,
+                                restorationReady = restorationTargetRoute.value == UNIVERSAL_FORM_PREVIEW_ROUTE
                             ) {
                                 LumiereUniversalFormPreviewScreen(
                                     onBack = {
@@ -259,9 +292,15 @@ class MainActivity : ComponentActivity() {
             destinationResolver = DestinationResolver(registry),
             pipeline = gatedPipeline
         )
+        val restorationCoordinator = NavigationRestorationCoordinator(
+            routeRegistry = registry,
+            navigationCoordinator = coordinator,
+            safeRootRouteId = HOME_ROUTE
+        )
         return NavigationRuntime(
             coordinator = coordinator,
             accessGate = accessGate,
+            restorationCoordinator = restorationCoordinator,
             routes = publicRoutes.associateBy { it.contract.routeId }
         )
     }
