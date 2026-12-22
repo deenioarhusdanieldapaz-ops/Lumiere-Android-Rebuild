@@ -55,7 +55,17 @@ class NavigationRestorationCoordinatorTest {
                 contract("global:home", NavigationRestorationPolicy.RESTORE_SAFE_ROOT)
             ),
             NavigationRouteDefinition(
-                contract("global:preview", restoredPolicy, "global:home")
+                contract(
+                    "global:preview",
+                    restoredPolicy,
+                    parentRouteId = if (
+                        restoredPolicy == NavigationRestorationPolicy.RESTORE_PARENT
+                    ) {
+                        "global:home"
+                    } else {
+                        null
+                    }
+                )
             )
         )
         assertTrue(
