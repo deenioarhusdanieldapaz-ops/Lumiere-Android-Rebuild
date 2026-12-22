@@ -31,6 +31,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.lumiere.lifemanager.forms.ui.LumiereUniversalFormPreviewScreen
 import app.lumiere.lifemanager.navigation.NavControllerNavigationPort
+import app.lumiere.lifemanager.navigation.AccessControlledDestination
 import app.lumiere.lifemanager.navigation.AccessGatedNavigationCoordinatorPipeline
 import app.lumiere.lifemanager.navigation.DestinationResolver
 import app.lumiere.lifemanager.navigation.MainThreadNavigationCoordinatorPipeline
@@ -59,6 +60,12 @@ import kotlinx.coroutines.launch
 
 private const val HOME_ROUTE = "global:home"
 private const val UNIVERSAL_FORM_PREVIEW_ROUTE = "global:forms-preview"
+
+private data class NavigationRuntime(
+    val coordinator: UniversalNavigationCoordinator,
+    val accessGate: NavigationAccessGate,
+    val routes: Map<String, NavigationRouteDefinition>
+)
 
 class MainActivity : ComponentActivity() {
     private val biometricStatus = mutableStateOf("A proteção biométrica ainda não foi testada.")
@@ -97,9 +104,10 @@ class MainActivity : ComponentActivity() {
             val navigationStateManager = remember(navController) {
                 NavigationStateManager(NavControllerNavigationPort(navController), HOME_ROUTE)
             }
-            val navigationCoordinator = remember(navigationStateManager) {
-                createNavigationCoordinator(navigationStateManager)
+            val navigationRuntime = remember(navigationStateManager) {
+                createNavigationRuntime(navigationStateManager)
             }
+            val navigationCoordinator = navigationRuntime.coordinator
 
             DisposableEffect(navigationStateManager, scope) {
                 navigationStateManager.start(scope)
@@ -110,68 +118,78 @@ class MainActivity : ComponentActivity() {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     NavHost(navController = navController, startDestination = HOME_ROUTE) {
                         composable(HOME_ROUTE) {
-                            Column(
-                                modifier = Modifier.fillMaxSize().padding(24.dp),
-                                verticalArrangement = Arrangement.Center,
-                                horizontalAlignment = Alignment.CenterHorizontally
+                            AccessControlledDestination(
+                                contract = navigationRuntime.routes.getValue(HOME_ROUTE).contract,
+                                accessGate = navigationRuntime.accessGate
                             ) {
-                                Text("Lumière Life Manager")
-                                Button(
-                                    onClick = {
-                                        submitNavigation(
-                                            navigationCoordinator,
-                                            UNIVERSAL_FORM_PREVIEW_ROUTE,
-                                            "open-public-form-preview"
-                                        )
-                                    },
-                                    modifier = Modifier.padding(top = 24.dp)
+                                Column(
+                                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Text("Pré-visualizar Formulário Universal")
-                                }
-                                Button(
-                                    onClick = ::startBiometricCheck,
-                                    modifier = Modifier.padding(top = 24.dp)
-                                ) {
-                                    Text("Testar proteção biométrica")
-                                }
-                                Text(biometricStatus.value, modifier = Modifier.padding(top = 20.dp))
-                                Text(navigationStatus.value, modifier = Modifier.padding(top = 12.dp))
-                                Button(
-                                    onClick = {
-                                        backupStatus.value = "A criar e validar o backup..."
-                                        scope.launch {
-                                            try {
-                                                val app = application as LumiereApplication
-                                                val result = app.databaseBackupManager.createBackup()
-                                                backupStatus.value =
-                                                    "Backup criado e validado.\n" +
-                                                        "Ficheiro: ${result.file.name}\n" +
-                                                        "Tamanho: ${result.sizeBytes} bytes\n" +
-                                                        "SHA-256: ${result.sha256}"
-                                            } catch (error: Exception) {
-                                                backupStatus.value =
-                                                    "Falha no backup: " +
-                                                        (error.message ?: "erro desconhecido")
+                                    Text("Lumière Life Manager")
+                                    Button(
+                                        onClick = {
+                                            submitNavigation(
+                                                navigationCoordinator,
+                                                UNIVERSAL_FORM_PREVIEW_ROUTE,
+                                                "open-public-form-preview"
+                                            )
+                                        },
+                                        modifier = Modifier.padding(top = 24.dp)
+                                    ) {
+                                        Text("Pré-visualizar Formulário Universal")
+                                    }
+                                    Button(
+                                        onClick = ::startBiometricCheck,
+                                        modifier = Modifier.padding(top = 24.dp)
+                                    ) {
+                                        Text("Testar proteção biométrica")
+                                    }
+                                    Text(biometricStatus.value, modifier = Modifier.padding(top = 20.dp))
+                                    Text(navigationStatus.value, modifier = Modifier.padding(top = 12.dp))
+                                    Button(
+                                        onClick = {
+                                            backupStatus.value = "A criar e validar o backup..."
+                                            scope.launch {
+                                                try {
+                                                    val app = application as LumiereApplication
+                                                    val result = app.databaseBackupManager.createBackup()
+                                                    backupStatus.value =
+                                                        "Backup criado e validado.\n" +
+                                                            "Ficheiro: ${result.file.name}\n" +
+                                                            "Tamanho: ${result.sizeBytes} bytes\n" +
+                                                            "SHA-256: ${result.sha256}"
+                                                } catch (error: Exception) {
+                                                    backupStatus.value =
+                                                        "Falha no backup: " +
+                                                            (error.message ?: "erro desconhecido")
+                                                }
                                             }
-                                        }
-                                    },
-                                    modifier = Modifier.padding(top = 24.dp)
-                                ) {
-                                    Text("Criar backup de teste")
+                                        },
+                                        modifier = Modifier.padding(top = 24.dp)
+                                    ) {
+                                        Text("Criar backup de teste")
+                                    }
+                                    Text(backupStatus.value, modifier = Modifier.padding(top = 16.dp))
                                 }
-                                Text(backupStatus.value, modifier = Modifier.padding(top = 16.dp))
                             }
                         }
                         composable(UNIVERSAL_FORM_PREVIEW_ROUTE) {
-                            LumiereUniversalFormPreviewScreen(
-                                onBack = {
-                                    submitNavigation(
-                                        navigationCoordinator,
-                                        HOME_ROUTE,
-                                        "return-to-public-home"
-                                    )
-                                }
-                            )
+                            AccessControlledDestination(
+                                contract = navigationRuntime.routes.getValue(UNIVERSAL_FORM_PREVIEW_ROUTE).contract,
+                                accessGate = navigationRuntime.accessGate
+                            ) {
+                                LumiereUniversalFormPreviewScreen(
+                                    onBack = {
+                                        submitNavigation(
+                                            navigationCoordinator,
+                                            HOME_ROUTE,
+                                            "return-to-public-home"
+                                        )
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -180,9 +198,9 @@ class MainActivity : ComponentActivity() {
     }
 
 
-    private fun createNavigationCoordinator(
+    private fun createNavigationRuntime(
         navigationStateManager: NavigationStateManager
-    ): UniversalNavigationCoordinator {
+    ): NavigationRuntime {
         val registry = RouteRegistry()
         val publicRoutes = listOf(
             NavigationRouteDefinition(
@@ -230,15 +248,21 @@ class MainActivity : ComponentActivity() {
             navigationStateManager = navigationStateManager,
             mainHandler = Handler(Looper.getMainLooper())
         )
+        val accessGate = NavigationAccessGate(
+            PublicRoutesOnlyNavigationAccessContextProvider()
+        )
         val gatedPipeline = AccessGatedNavigationCoordinatorPipeline(
             delegate = delegate,
-            accessGate = NavigationAccessGate(
-                PublicRoutesOnlyNavigationAccessContextProvider()
-            )
+            accessGate = accessGate
         )
-        return UniversalNavigationCoordinator(
+        val coordinator = UniversalNavigationCoordinator(
             destinationResolver = DestinationResolver(registry),
             pipeline = gatedPipeline
+        )
+        return NavigationRuntime(
+            coordinator = coordinator,
+            accessGate = accessGate,
+            routes = publicRoutes.associateBy { it.contract.routeId }
         )
     }
 
