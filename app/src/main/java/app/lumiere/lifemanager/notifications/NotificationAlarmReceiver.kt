@@ -72,6 +72,15 @@ class NotificationAlarmReceiver : BroadcastReceiver() {
         val schedule = loaded.first
         val preferences = loaded.second
         val decision = loaded.third
+        val l3BlockReason = NotificationSchedulingPrivacyPolicy.blockReason(
+            schedule.privacyLevel
+        )
+        if (l3BlockReason != null) {
+            markBlocked(
+                app, scheduleId, NotificationScheduleState.SCHEDULED, l3BlockReason
+            )
+            return
+        }
         val groupedLow = decision.action ==
             NotificationDeliveryAction.GROUP_LOW_PRIORITY
 

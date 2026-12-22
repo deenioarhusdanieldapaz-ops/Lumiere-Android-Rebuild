@@ -18,6 +18,11 @@ class NotificationScheduleCoordinator(
         ) {
             "Um novo agendamento tem de estar no estado SCHEDULED."
         }
+        require(
+            NotificationSchedulingPrivacyPolicy.blockReason(schedule.privacyLevel) == null
+        ) {
+            NotificationBlockReasons.L3_NOTIFICATION_PROHIBITED
+        }
 
         val channelId = if (schedule.channelId != null) {
             schedule.channelId
@@ -127,6 +132,20 @@ class NotificationScheduleCoordinator(
         var scheduledCount = 0
 
         for (item in pending) {
+            val privacyBlockReason =
+                NotificationSchedulingPrivacyPolicy.blockReason(item.privacyLevel)
+            if (privacyBlockReason != null) {
+                databaseLifecycleManager.withOperation { session ->
+                    session.database.notificationScheduleDao().markBlockedIfUnchanged(
+                        scheduleId = item.scheduleId,
+                        expectedState = item.state,
+                        blockReason = privacyBlockReason,
+                        updatedAtEpochMillis = System.currentTimeMillis()
+                    )
+                }
+                continue
+            }
+
             val canSchedule = when (item.state) {
                 NotificationScheduleState.SCHEDULED -> true
 

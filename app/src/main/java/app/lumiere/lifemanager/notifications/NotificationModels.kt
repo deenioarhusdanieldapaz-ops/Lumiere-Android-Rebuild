@@ -152,4 +152,15 @@ object NotificationBlockReasons {
     const val POLICY_DISABLED = "POLICY_DISABLED"
     const val L3_AUTHORIZATION_DENIED = "L3_AUTHORIZATION_DENIED"
     const val L3_AUTHORIZATION_UNAVAILABLE = "L3_AUTHORIZATION_UNAVAILABLE"
+    const val L3_NOTIFICATION_PROHIBITED = "L3_NOTIFICATION_PROHIBITED"
+}
+
+/** L3 content is never delivered through Android notifications, regardless of authorization. */
+object NotificationSchedulingPrivacyPolicy {
+    fun blockReason(level: NotificationPrivacyLevel): String? =
+        if (level.canonical() == NotificationPrivacyLevel.L3) {
+            NotificationBlockReasons.L3_NOTIFICATION_PROHIBITED
+        } else {
+            null
+        }
 }
