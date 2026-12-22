@@ -106,6 +106,7 @@ data class UniversalNavigationContract(
     val accessRequirement: NavigationAccessRequirement,
     val returnPolicy: NavigationReturnPolicy,
     val restorationPolicy: NavigationRestorationPolicy,
+    val parentRouteId: String? = null,
     val contractVersion: Int = CURRENT_NAVIGATION_CONTRACT_VERSION
 )
 
@@ -164,6 +165,25 @@ object UniversalNavigationContractValidator {
         }
         if (contract.arguments.asMap().size > MAX_ARGUMENTS) {
             errors += "TOO_MANY_ARGUMENTS"
+        }
+        when (contract.restorationPolicy) {
+            NavigationRestorationPolicy.RESTORE_PARENT -> {
+                val parent = contract.parentRouteId
+                if (parent == null) {
+                    errors += "RESTORE_PARENT_REQUIRES_PARENT_ROUTE"
+                } else if (!IDENTIFIER.matches(parent)) {
+                    errors += "INVALID_PARENT_ROUTE_ID"
+                } else if (parent == contract.routeId) {
+                    errors += "PARENT_ROUTE_CANNOT_REFERENCE_SELF"
+                }
+            }
+            NavigationRestorationPolicy.RESTORE_EXACT,
+            NavigationRestorationPolicy.RESTORE_SAFE_ROOT,
+            NavigationRestorationPolicy.RESTORE_NONE -> {
+                if (contract.parentRouteId != null) {
+                    errors += "PARENT_ROUTE_ONLY_ALLOWED_FOR_RESTORE_PARENT"
+                }
+            }
         }
 
         return if (errors.isEmpty()) NavigationContractValidation.Valid

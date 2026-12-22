@@ -131,6 +131,13 @@ class RouteRegistry {
             retainedDestinationIds += destinationId
         }
 
+        val candidateRoutes = retainedRoutes.toMap()
+        candidateRoutes.values.forEach { route ->
+            val parentRouteId = route.contract.parentRouteId
+            if (parentRouteId != null && parentRouteId !in candidateRoutes) {
+                errors += "PARENT_ROUTE_NOT_FOUND:" + route.contract.routeId + ":" + parentRouteId
+            }
+        }
         if (errors.isNotEmpty()) return ManifestRegistrationResult.Rejected(errors)
 
         val modules = previous.moduleIds()

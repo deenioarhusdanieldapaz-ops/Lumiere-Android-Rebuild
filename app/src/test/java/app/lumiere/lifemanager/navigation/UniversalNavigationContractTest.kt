@@ -21,7 +21,7 @@ class UniversalNavigationContractTest {
         arguments = NavigationArguments.EMPTY,
         accessRequirement = access,
         returnPolicy = NavigationReturnPolicy.KEEP_ORIGIN,
-        restorationPolicy = NavigationRestorationPolicy.RESTORE_PARENT
+        restorationPolicy = NavigationRestorationPolicy.RESTORE_EXACT
     )
 
     @Test
@@ -30,6 +30,30 @@ class UniversalNavigationContractTest {
             NavigationContractValidation.Valid,
             UniversalNavigationContractValidator.validate(validContract())
         )
+    }
+
+    @Test
+    fun restoreParentRequiresAValidParentRouteId() {
+        val missing = validContract().copy(
+            restorationPolicy = NavigationRestorationPolicy.RESTORE_PARENT
+        )
+        val missingResult = UniversalNavigationContractValidator.validate(missing)
+        assertTrue(missingResult is NavigationContractValidation.Invalid)
+        assertTrue((missingResult as NavigationContractValidation.Invalid).reasons
+            .contains("RESTORE_PARENT_REQUIRES_PARENT_ROUTE"))
+
+        val valid = missing.copy(parentRouteId = "global:home")
+        assertEquals(NavigationContractValidation.Valid,
+            UniversalNavigationContractValidator.validate(valid))
+    }
+
+    @Test
+    fun parentRouteIsRejectedForPoliciesOtherThanRestoreParent() {
+        val contract = validContract().copy(parentRouteId = "global:home")
+        val result = UniversalNavigationContractValidator.validate(contract)
+        assertTrue(result is NavigationContractValidation.Invalid)
+        assertTrue((result as NavigationContractValidation.Invalid).reasons
+            .contains("PARENT_ROUTE_ONLY_ALLOWED_FOR_RESTORE_PARENT"))
     }
 
     @Test

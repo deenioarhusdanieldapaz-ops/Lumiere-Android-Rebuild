@@ -23,7 +23,7 @@ class RouteRegistryTest {
         arguments = args,
         accessRequirement = NavigationAccessRequirement(NavigationLevel.L1),
         returnPolicy = NavigationReturnPolicy.KEEP_ORIGIN,
-        restorationPolicy = NavigationRestorationPolicy.RESTORE_PARENT,
+        restorationPolicy = NavigationRestorationPolicy.RESTORE_EXACT,
         contractVersion = version
     )
 
@@ -43,6 +43,60 @@ class RouteRegistryTest {
         assertEquals(ManifestRegistrationResult.Published(1, 1), result)
         assertEquals(1L, registry.catalog().revision)
         assertEquals("tasks:collection", registry.catalog().route("tasks:collection")?.contract?.routeId)
+    }
+
+    @Test
+    fun restoreParentMustReferenceRouteInPublishedCatalog() {
+        val registry = RouteRegistry()
+        val child = contract(
+            routeId = "tasks:detail",
+            destinationId = "tasks.detail"
+        ).copy(
+            restorationPolicy = NavigationRestorationPolicy.RESTORE_PARENT,
+            parentRouteId = "tasks:collection"
+        )
+        val result = registry.register(manifest(routes = listOf(
+            NavigationRouteDefinition(contract()),
+            NavigationRouteDefinition(child)
+        )))
+        assertTrue(result is ManifestRegistrationResult.Published)
+    }
+
+    @Test
+    fun rejectsUnknownParentRouteWithoutPublishing() {
+        val registry = RouteRegistry()
+        val child = contract().copy(
+            restorationPolicy = NavigationRestorationPolicy.RESTORE_PARENT,
+            parentRouteId = "tasks:missing"
+        )
+        val result = registry.register(manifest(routes = listOf(NavigationRouteDefinition(child))))
+        assertTrue(result is ManifestRegistrationResult.Rejected)
+        assertTrue((result as ManifestRegistrationResult.Rejected).reasons.any {
+            it.startsWith("PARENT_ROUTE_NOT_FOUND:")
+        })
+        assertEquals(0L, registry.catalog().revision)
+    }
+
+    @Test
+    fun rejectsParentRouteRemovedByOwnerManifestReplacement() {
+        val registry = RouteRegistry()
+        val child = contract(
+            routeId = "tasks:detail",
+            destinationId = "tasks.detail"
+        ).copy(
+            restorationPolicy = NavigationRestorationPolicy.RESTORE_PARENT,
+            parentRouteId = "tasks:collection"
+        )
+        registry.register(manifest(routes = listOf(
+            NavigationRouteDefinition(contract()),
+            NavigationRouteDefinition(child)
+        )))
+        val replacement = manifest(routes = listOf(
+            NavigationRouteDefinition(child)
+        ))
+        val result = registry.register(replacement)
+        assertTrue(result is ManifestRegistrationResult.Rejected)
+        assertTrue(registry.catalog().route("tasks:collection") != null)
     }
 
     @Test

@@ -214,7 +214,8 @@ class MainActivity : ComponentActivity() {
                         strongAuthenticationRequired = false
                     ),
                     returnPolicy = NavigationReturnPolicy.RETURN_TO_ROOT,
-                    restorationPolicy = NavigationRestorationPolicy.RESTORE_PARENT
+                    restorationPolicy = NavigationRestorationPolicy.RESTORE_PARENT,
+                    parentRouteId = HOME_ROUTE
                 )
             )
         )
