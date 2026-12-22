@@ -418,11 +418,12 @@ object FormValidationEngine {
                             else -> issuesByField[field.fieldId].orEmpty()
                         }
                         val state = when {
+                            field.fieldId !in visible ->
+                                FormFieldValidationState.NOT_APPLICABLE
                             effectiveAccessStates[field.fieldId] == FormFieldAccessState.DENIED ->
                                 FormFieldValidationState.ACCESS_DENIED
                             effectiveAccessStates[field.fieldId] == FormFieldAccessState.UNAVAILABLE ->
                                 FormFieldValidationState.UNAVAILABLE
-                            field.fieldId !in visible -> FormFieldValidationState.NOT_APPLICABLE
                             attachmentIssue == "ATTACHMENT_VALIDATION_UNAVAILABLE" ->
                                 FormFieldValidationState.UNAVAILABLE
                             fieldIssues.any { it.code == "VALIDATION_UNAVAILABLE" } ->
