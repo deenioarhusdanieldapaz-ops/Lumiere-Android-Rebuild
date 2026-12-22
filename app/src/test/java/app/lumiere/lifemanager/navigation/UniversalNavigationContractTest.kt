@@ -1,0 +1,132 @@
+package app.lumiere.lifemanager.navigation
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class UniversalNavigationContractTest {
+    private fun validContract(
+        level: NavigationLevel = NavigationLevel.L1,
+        type: NavigationDestinationType = NavigationDestinationType.MODULE,
+        moduleId: String = "tasks",
+        routeId: String = "tasks:collection",
+        access: NavigationAccessRequirement = NavigationAccessRequirement(level)
+    ) = UniversalNavigationContract(
+        routeId = routeId,
+        destinationId = "tasks.collection",
+        moduleId = moduleId,
+        destinationType = type,
+        navigationLevel = level,
+        arguments = NavigationArguments.EMPTY,
+        accessRequirement = access,
+        returnPolicy = NavigationReturnPolicy.KEEP_ORIGIN,
+        restorationPolicy = NavigationRestorationPolicy.RESTORE_PARENT
+    )
+
+    @Test
+    fun validModuleContractIsAccepted() {
+        assertEquals(
+            NavigationContractValidation.Valid,
+            UniversalNavigationContractValidator.validate(validContract())
+        )
+    }
+
+    @Test
+    fun globalDestinationMustUseGlobalOwner() {
+        val contract = validContract(
+            type = NavigationDestinationType.GLOBAL,
+            moduleId = "tasks",
+            routeId = "global:home"
+        )
+        val result = UniversalNavigationContractValidator.validate(contract)
+        assertTrue(result is NavigationContractValidation.Invalid)
+        assertTrue((result as NavigationContractValidation.Invalid)
+            .reasons.contains("GLOBAL_DESTINATION_OWNER_MISMATCH"))
+    }
+
+    @Test
+    fun moduleCannotDeclareRouteOutsideItsNamespace() {
+        val contract = validContract(routeId = "finance:detail")
+        val result = UniversalNavigationContractValidator.validate(contract)
+        assertTrue(result is NavigationContractValidation.Invalid)
+        assertTrue((result as NavigationContractValidation.Invalid)
+            .reasons.contains("ROUTE_NOT_OWNED_BY_MODULE"))
+    }
+
+    @Test
+    fun l3RequiresStrongAuthentication() {
+        val contract = validContract(
+            level = NavigationLevel.L3,
+            access = NavigationAccessRequirement(
+                level = NavigationLevel.L3,
+                authenticationRequired = true,
+                strongAuthenticationRequired = false
+            )
+        )
+        val result = UniversalNavigationContractValidator.validate(contract)
+        assertTrue(result is NavigationContractValidation.Invalid)
+        assertTrue((result as NavigationContractValidation.Invalid)
+            .reasons.contains("L3_REQUIRES_STRONG_AUTHENTICATION"))
+    }
+
+    @Test
+    fun accessLevelMustMatchNavigationLevel() {
+        val contract = validContract(
+            level = NavigationLevel.L2,
+            access = NavigationAccessRequirement(NavigationLevel.L1)
+        )
+        val result = UniversalNavigationContractValidator.validate(contract)
+        assertTrue(result is NavigationContractValidation.Invalid)
+        assertTrue((result as NavigationContractValidation.Invalid)
+            .reasons.contains("ACCESS_LEVEL_MISMATCH"))
+    }
+
+    @Test
+    fun unsupportedContractVersionIsRejected() {
+        val contract = validContract().copy(contractVersion = 99)
+        val result = UniversalNavigationContractValidator.validate(contract)
+        assertTrue(result is NavigationContractValidation.Invalid)
+        assertTrue((result as NavigationContractValidation.Invalid)
+            .reasons.contains("UNSUPPORTED_CONTRACT_VERSION"))
+    }
+
+    @Test
+    fun argumentsAreCopiedAndExposedAsImmutableMap() {
+        val source = linkedMapOf<String, NavigationArgumentValue>(
+            "itemId" to NavigationArgumentValue.Text("task-42")
+        )
+        val arguments = NavigationArguments.create(source)
+        assertTrue(arguments != null)
+        source["itemId"] = NavigationArgumentValue.Text("changed")
+        assertEquals(
+            NavigationArgumentValue.Text("task-42"),
+            arguments?.get("itemId")
+        )
+        assertFalse(arguments?.asMap() === source)
+    }
+
+    @Test
+    fun sensitiveArgumentNamesAreRejected() {
+        val arguments = NavigationArguments.create(
+            mapOf("accessToken" to NavigationArgumentValue.Text("not-allowed"))
+        )
+        assertEquals(null, arguments)
+    }
+
+    @Test
+    fun oversizedArgumentCollectionsAreRejected() {
+        val values = (1..17).associate { "arg$it" to NavigationArgumentValue.Integer(it) }
+        assertEquals(null, NavigationArguments.create(values))
+    }
+
+    @Test
+    fun controlCharactersInTextArgumentsAreRejected() {
+        assertEquals(
+            null,
+            NavigationArguments.create(
+                mapOf("itemId" to NavigationArgumentValue.Text("task\u0000-42"))
+            )
+        )
+    }
+}
