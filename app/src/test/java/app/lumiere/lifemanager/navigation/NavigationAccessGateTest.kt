@@ -158,7 +158,7 @@ class NavigationAccessGateTest {
             override fun checkAccess(
                 request: UniversalNavigationRequest,
                 destination: NavigationRouteDefinition
-            ): NavigationAccessDecision {
+            ): CompletableFuture<NavigationAccessDecision> {
                 delegateCalled = true
                 return CompletableFuture.completedFuture(NavigationAccessDecision.ALLOW)
             }
