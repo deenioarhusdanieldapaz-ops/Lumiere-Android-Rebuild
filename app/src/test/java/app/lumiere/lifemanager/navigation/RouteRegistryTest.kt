@@ -63,6 +63,34 @@ class RouteRegistryTest {
     }
 
     @Test
+    fun rejectsCyclicParentRoutesWithoutPublishing() {
+        val registry = RouteRegistry()
+        val first = contract(
+            routeId = "tasks:first",
+            destinationId = "tasks.first"
+        ).copy(
+            restorationPolicy = NavigationRestorationPolicy.RESTORE_PARENT,
+            parentRouteId = "tasks:second"
+        )
+        val second = contract(
+            routeId = "tasks:second",
+            destinationId = "tasks.second"
+        ).copy(
+            restorationPolicy = NavigationRestorationPolicy.RESTORE_PARENT,
+            parentRouteId = "tasks:first"
+        )
+        val result = registry.register(manifest(routes = listOf(
+            NavigationRouteDefinition(first),
+            NavigationRouteDefinition(second)
+        )))
+        assertTrue(result is ManifestRegistrationResult.Rejected)
+        assertTrue((result as ManifestRegistrationResult.Rejected).reasons.any {
+            it.startsWith("PARENT_ROUTE_CYCLE:")
+        })
+        assertEquals(0L, registry.catalog().revision)
+    }
+
+    @Test
     fun rejectsUnknownParentRouteWithoutPublishing() {
         val registry = RouteRegistry()
         val child = contract().copy(

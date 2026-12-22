@@ -137,6 +137,15 @@ class RouteRegistry {
             if (parentRouteId != null && parentRouteId !in candidateRoutes) {
                 errors += "PARENT_ROUTE_NOT_FOUND:" + route.contract.routeId + ":" + parentRouteId
             }
+
+            val visited = mutableSetOf<String>()
+            var cursor: String? = route.contract.routeId
+            while (cursor != null && visited.add(cursor)) {
+                cursor = candidateRoutes[cursor]?.contract?.parentRouteId
+            }
+            if (cursor != null) {
+                errors += "PARENT_ROUTE_CYCLE:" + route.contract.routeId
+            }
         }
         if (errors.isNotEmpty()) return ManifestRegistrationResult.Rejected(errors)
 
