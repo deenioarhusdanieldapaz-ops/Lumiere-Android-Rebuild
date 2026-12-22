@@ -351,7 +351,7 @@ class FormSessionStateMachineTest {
         assertEquals("AUTHORIZATION_REVOKED", completed.accessDeniedCode)
         rejected(
             completed,
-            FormSessionEvent.PersistenceConfirmed(receiptFor(ready)),
+            FormSessionEvent.PersistenceConfirmed(receiptFor(completed)),
             "PERSISTENCE_CONFIRMATION_NOT_EXPECTED"
         )
     }
