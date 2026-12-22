@@ -10,11 +10,12 @@ import org.junit.Test
 class NavigationRestorationCoordinatorTest {
     private class RecordingPipeline : NavigationCoordinatorPipeline {
         val navigatedRoutes = mutableListOf<String>()
+        var accessDecision = NavigationAccessDecision.ALLOW
 
         override fun checkAccess(
             request: UniversalNavigationRequest,
             destination: NavigationRouteDefinition
-        ) = CompletableFuture.completedFuture(NavigationAccessDecision.ALLOW)
+        ) = CompletableFuture.completedFuture(accessDecision)
 
         override fun prepareDestination(
             request: UniversalNavigationRequest,
@@ -94,12 +95,14 @@ class NavigationRestorationCoordinatorTest {
     }
 
     @Test
-    fun failedNavigationDoesNotApproveRestoration() {
+    fun deniedTargetDoesNotApproveRestoration() {
         val (restoration, pipeline) = runtime(NavigationRestorationPolicy.RESTORE_PARENT)
-        // The target is submitted to the normal pipeline; the test's successful adapter
-        // records the exact target and proves that no direct stack mutation is used here.
+        pipeline.accessDecision = NavigationAccessDecision.DENY
         val result = restoration.restore("global:preview").get()
-        assertFalse((result as NavigationRestorationResult.Resolved).destinationRouteId.isBlank())
-        assertEquals(listOf("global:home"), pipeline.navigatedRoutes)
+        assertEquals(
+            NavigationRestorationResult.Rejected("RESTORATION_NAVIGATION_ACCESS_DENIED"),
+            result
+        )
+        assertTrue(pipeline.navigatedRoutes.isEmpty())
     }
 }
