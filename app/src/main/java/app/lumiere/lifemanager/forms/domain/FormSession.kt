@@ -82,7 +82,10 @@ class FormSessionSnapshot internal constructor(
     validatedSectionIndexes: Set<Int> = emptySet(),
     values: Map<String, FormValue?>,
     issues: List<FormSessionIssue>,
-    val failureCode: String? = null
+    val failureCode: String? = null,
+    val submissionOperationId: String? = null,
+    val submissionIdempotencyKey: String? = null,
+    val submissionExpectedRevision: Long? = null
 ) {
     val values: Map<String, FormValue?> = freezeValues(values)
     val issues: List<FormSessionIssue> =
@@ -98,7 +101,10 @@ class FormSessionSnapshot internal constructor(
         validatedSectionIndexes: Set<Int> = this.validatedSectionIndexes,
         values: Map<String, FormValue?> = this.values,
         issues: List<FormSessionIssue> = this.issues,
-        failureCode: String? = this.failureCode
+        failureCode: String? = this.failureCode,
+        submissionOperationId: String? = this.submissionOperationId,
+        submissionIdempotencyKey: String? = this.submissionIdempotencyKey,
+        submissionExpectedRevision: Long? = this.submissionExpectedRevision
     ) = FormSessionSnapshot(
         formId = formId,
         moduleId = moduleId,
@@ -112,7 +118,10 @@ class FormSessionSnapshot internal constructor(
         validatedSectionIndexes = validatedSectionIndexes,
         values = values,
         issues = issues,
-        failureCode = failureCode
+        failureCode = failureCode,
+        submissionOperationId = submissionOperationId,
+        submissionIdempotencyKey = submissionIdempotencyKey,
+        submissionExpectedRevision = submissionExpectedRevision
     )
 
     private companion object {
@@ -138,6 +147,51 @@ sealed interface FormSessionCreation {
     data class Rejected(val reasons: List<String>) : FormSessionCreation
 }
 
+/**
+ * Opaque proof of a committed owner-module write. It carries identity/revision metadata only;
+ * it never contains submitted values or protected payload.
+ *
+ * The trusted persistence adapter may issue it only after the owner transaction has committed.
+ */
+class FormPersistenceReceipt private constructor(
+    val moduleId: String,
+    val formId: String,
+    val schemaVersion: Int,
+    val operationId: String,
+    val idempotencyKey: String,
+    val expectedRevision: Long?,
+    val persistedRevision: Long,
+    val committedAtEpochMillis: Long
+) {
+    companion object {
+        private val stableId = Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+
+        /** Internal capability boundary for the owner-module persistence adapter. */
+        internal fun issueAfterCommit(
+            moduleId: String,
+            formId: String,
+            schemaVersion: Int,
+            operationId: String,
+            idempotencyKey: String,
+            expectedRevision: Long?,
+            persistedRevision: Long,
+            committedAtEpochMillis: Long
+        ): FormPersistenceReceipt {
+            require(stableId.matches(moduleId) && stableId.matches(formId))
+            require(schemaVersion > 0 && stableId.matches(operationId))
+            require(stableId.matches(idempotencyKey))
+            require(expectedRevision == null || expectedRevision >= 0L)
+            require(persistedRevision >= 0L)
+            require(expectedRevision == null || persistedRevision > expectedRevision)
+            require(committedAtEpochMillis > 0L)
+            return FormPersistenceReceipt(
+                moduleId, formId, schemaVersion, operationId, idempotencyKey,
+                expectedRevision, persistedRevision, committedAtEpochMillis
+            )
+        }
+    }
+}
+
 sealed interface FormSessionEvent {
     data object InitializationCompleted : FormSessionEvent
     data class FieldValueChanged(
@@ -152,9 +206,15 @@ sealed interface FormSessionEvent {
         val isFinalStep: Boolean = true,
         internal val validationReceipt: Any? = null
     ) : FormSessionEvent
-    data object SubmissionStarted : FormSessionEvent
-    /** This event is accepted only after the owning module confirms durable persistence. */
-    data object PersistenceConfirmed : FormSessionEvent
+    data class SubmissionStarted(
+        val operationId: String,
+        val idempotencyKey: String,
+        val expectedRevision: Long?
+    ) : FormSessionEvent
+    /** A receipt is issued by the trusted owner-module persistence adapter after commit. */
+    class PersistenceConfirmed internal constructor(
+        val receipt: FormPersistenceReceipt
+    ) : FormSessionEvent
     data class SubmissionFailed(val code: String) : FormSessionEvent
     data class ConflictDetected(val code: String) : FormSessionEvent
     data class AccessDenied(val code: String) : FormSessionEvent
@@ -343,21 +403,31 @@ object FormSessionStateMachine {
                 }
             }
 
-            FormSessionEvent.SubmissionStarted -> {
+            is FormSessionEvent.SubmissionStarted -> {
                 if (session.status != FormSessionStatus.READY_TO_SUBMIT) {
                     reject("SUBMISSION_REQUIRES_VALIDATED_SESSION")
+                } else if (!FORM_SESSION_VALUE_ID.matches(event.operationId) ||
+                    !FORM_SESSION_VALUE_ID.matches(event.idempotencyKey) ||
+                    (event.expectedRevision != null && event.expectedRevision < 0L)
+                ) {
+                    reject("INVALID_SUBMISSION_CONTEXT")
                 } else {
                     accept(
                         session.changed(
                             status = FormSessionStatus.SUBMITTING,
-                            submissionOutcome = FormSubmissionOutcome.IN_FLIGHT
+                            submissionOutcome = FormSubmissionOutcome.IN_FLIGHT,
+                            submissionOperationId = event.operationId,
+                            submissionIdempotencyKey = event.idempotencyKey,
+                            submissionExpectedRevision = event.expectedRevision
                         )
                     )
                 }
             }
 
-            FormSessionEvent.PersistenceConfirmed -> {
-                if (!session.hasSubmissionInFlight()) {
+            is FormSessionEvent.PersistenceConfirmed -> {
+                if (!session.hasSubmissionInFlight() ||
+                    !session.matchesPersistenceReceipt(event.receipt)
+                ) {
                     reject("PERSISTENCE_CONFIRMATION_NOT_EXPECTED")
                 } else {
                     val accessWasRevoked = session.status == FormSessionStatus.ACCESS_DENIED
@@ -439,6 +509,10 @@ object FormSessionStateMachine {
                     accept(
                         session.changed(
                             status = FormSessionStatus.EDITING,
+                            submissionOutcome = FormSubmissionOutcome.NONE,
+                            submissionOperationId = null,
+                            submissionIdempotencyKey = null,
+                            submissionExpectedRevision = null,
                             issues = emptyList(),
                             failureCode = null
                         )
@@ -461,6 +535,20 @@ object FormSessionStateMachine {
     private fun FormSessionSnapshot.hasSubmissionInFlight(): Boolean =
         submissionOutcome == FormSubmissionOutcome.IN_FLIGHT &&
             status in setOf(FormSessionStatus.SUBMITTING, FormSessionStatus.ACCESS_DENIED)
+
+    private fun FormSessionSnapshot.matchesPersistenceReceipt(
+        receipt: FormPersistenceReceipt
+    ): Boolean =
+        receipt.moduleId == moduleId &&
+            receipt.formId == formId &&
+            receipt.schemaVersion == schemaVersion &&
+            receipt.operationId == submissionOperationId &&
+            receipt.idempotencyKey == submissionIdempotencyKey &&
+            receipt.expectedRevision == submissionExpectedRevision &&
+            receipt.committedAtEpochMillis > 0L &&
+            receipt.persistedRevision >= 0L &&
+            (receipt.expectedRevision == null ||
+                receipt.persistedRevision > receipt.expectedRevision)
 
     private val EDITABLE_STATUSES = setOf(
         FormSessionStatus.EDITING,

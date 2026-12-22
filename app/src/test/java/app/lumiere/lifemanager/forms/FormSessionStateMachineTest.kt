@@ -10,6 +10,7 @@ import app.lumiere.lifemanager.forms.domain.FormSecurityPolicy
 import app.lumiere.lifemanager.forms.domain.FormSessionCreation
 import app.lumiere.lifemanager.forms.domain.FormSessionEvent
 import app.lumiere.lifemanager.forms.domain.FormSessionIssue
+import app.lumiere.lifemanager.forms.domain.FormPersistenceReceipt
 import app.lumiere.lifemanager.forms.domain.FormSessionStateMachine
 import app.lumiere.lifemanager.forms.domain.FormSessionStatus
 import app.lumiere.lifemanager.forms.domain.FormValidationEngine
@@ -88,6 +89,26 @@ class FormSessionStateMachineTest {
         session: app.lumiere.lifemanager.forms.domain.FormSessionSnapshot
     ) = validated(session, definition())
 
+    private fun receiptFor(
+        session: app.lumiere.lifemanager.forms.domain.FormSessionSnapshot,
+        moduleId: String = session.moduleId,
+        formId: String = session.formId,
+        schemaVersion: Int = session.schemaVersion,
+        operationId: String = session.submissionOperationId ?: "operation-1",
+        idempotencyKey: String = session.submissionIdempotencyKey ?: "idempotency-1",
+        expectedRevision: Long? = session.submissionExpectedRevision,
+        persistedRevision: Long = (expectedRevision ?: 0L) + 1L
+    ) = FormPersistenceReceipt.issueAfterCommit(
+        moduleId = moduleId,
+        formId = formId,
+        schemaVersion = schemaVersion,
+        operationId = operationId,
+        idempotencyKey = idempotencyKey,
+        expectedRevision = expectedRevision,
+        persistedRevision = persistedRevision,
+        committedAtEpochMillis = 1L
+    )
+
     @Test
     fun creationStartsInitializingWithImmutableInitialValues() {
         val session = created()
@@ -148,7 +169,7 @@ class FormSessionStateMachineTest {
     fun submissionRequiresSuccessfulValidation() {
         rejected(
             initialized(),
-            FormSessionEvent.SubmissionStarted,
+            FormSessionEvent.SubmissionStarted("operation-1", "idempotency-1", 4L),
             "SUBMISSION_REQUIRES_VALIDATED_SESSION"
         )
     }
@@ -156,16 +177,95 @@ class FormSessionStateMachineTest {
     @Test
     fun submittedStateRequiresExplicitPersistenceConfirmation() {
         val ready = readyToSubmit(initialized())
-        val submitting = accepted(ready, FormSessionEvent.SubmissionStarted)
+        val submitting = accepted(ready, FormSessionEvent.SubmissionStarted("operation-1", "idempotency-1", 4L))
         assertEquals(FormSessionStatus.SUBMITTING, submitting.status)
         assertEquals(
             FormSessionStatus.SUBMITTED,
-            accepted(submitting, FormSessionEvent.PersistenceConfirmed).status
+            accepted(submitting, FormSessionEvent.PersistenceConfirmed(receiptFor(submitting))).status
         )
         rejected(
             ready,
-            FormSessionEvent.PersistenceConfirmed,
+            FormSessionEvent.PersistenceConfirmed(receiptFor(ready)),
             "PERSISTENCE_CONFIRMATION_NOT_EXPECTED"
+        )
+    }
+
+    @Test
+    fun persistenceReceiptMustMatchSubmissionIdentityAndRevision() {
+        val submitting = accepted(
+            readyToSubmit(initialized()),
+            FormSessionEvent.SubmissionStarted(
+                "operation-1",
+                "idempotency-1",
+                4L
+            )
+        )
+
+        rejected(
+            submitting,
+            FormSessionEvent.PersistenceConfirmed(
+                receiptFor(submitting, operationId = "operation-other")
+            ),
+            "PERSISTENCE_CONFIRMATION_NOT_EXPECTED"
+        )
+        rejected(
+            submitting,
+            FormSessionEvent.PersistenceConfirmed(
+                receiptFor(submitting, moduleId = "other-module")
+            ),
+            "PERSISTENCE_CONFIRMATION_NOT_EXPECTED"
+        )
+        rejected(
+            submitting,
+            FormSessionEvent.PersistenceConfirmed(
+                receiptFor(submitting, formId = "other.form")
+            ),
+            "PERSISTENCE_CONFIRMATION_NOT_EXPECTED"
+        )
+        rejected(
+            submitting,
+            FormSessionEvent.PersistenceConfirmed(
+                receiptFor(submitting, schemaVersion = 2)
+            ),
+            "PERSISTENCE_CONFIRMATION_NOT_EXPECTED"
+        )
+        rejected(
+            submitting,
+            FormSessionEvent.PersistenceConfirmed(
+                receiptFor(submitting, idempotencyKey = "idempotency-other")
+            ),
+            "PERSISTENCE_CONFIRMATION_NOT_EXPECTED"
+        )
+        rejected(
+            submitting,
+            FormSessionEvent.PersistenceConfirmed(
+                receiptFor(
+                    submitting,
+                    expectedRevision = 3L,
+                    persistedRevision = 4L
+                )
+            ),
+            "PERSISTENCE_CONFIRMATION_NOT_EXPECTED"
+        )
+    }
+
+    @Test
+    fun invalidSubmissionContextCannotStartPersistence() {
+        val ready = readyToSubmit(initialized())
+        rejected(
+            ready,
+            FormSessionEvent.SubmissionStarted("", "idempotency-1", 4L),
+            "INVALID_SUBMISSION_CONTEXT"
+        )
+        rejected(
+            ready,
+            FormSessionEvent.SubmissionStarted("operation-1", "", 4L),
+            "INVALID_SUBMISSION_CONTEXT"
+        )
+        rejected(
+            ready,
+            FormSessionEvent.SubmissionStarted("operation-1", "idempotency-1", -1L),
+            "INVALID_SUBMISSION_CONTEXT"
         )
     }
 
@@ -181,7 +281,7 @@ class FormSessionStateMachineTest {
     @Test
     fun submissionFailureRetainsValuesAndCanResumeEditing() {
         val ready = readyToSubmit(initialized())
-        val submitting = accepted(ready, FormSessionEvent.SubmissionStarted)
+        val submitting = accepted(ready, FormSessionEvent.SubmissionStarted("operation-1", "idempotency-1", 4L))
         val failed = accepted(
             submitting,
             FormSessionEvent.SubmissionFailed("MODULE_WRITE_FAILED")
@@ -197,7 +297,7 @@ class FormSessionStateMachineTest {
     fun conflictAndAccessDeniedAreExplicitRecoverableStates() {
         val ready = readyToSubmit(initialized())
         val conflict = accepted(
-            accepted(ready, FormSessionEvent.SubmissionStarted),
+            accepted(ready, FormSessionEvent.SubmissionStarted("operation-1", "idempotency-1", 4L)),
             FormSessionEvent.ConflictDetected("REVISION_CHANGED")
         )
         assertEquals(FormSessionStatus.CONFLICT, conflict.status)
@@ -222,7 +322,7 @@ class FormSessionStateMachineTest {
     fun accessCanBeDeniedWhileSubmissionIsInFlight() {
         val submitting = accepted(
             readyToSubmit(initialized()),
-            FormSessionEvent.SubmissionStarted
+            FormSessionEvent.SubmissionStarted("operation-1", "idempotency-1", 4L)
         )
         val denied = accepted(
             submitting,
@@ -236,7 +336,7 @@ class FormSessionStateMachineTest {
     fun persistenceOutcomeIsRecordedAfterAccessIsRevoked() {
         val submitting = accepted(
             readyToSubmit(initialized()),
-            FormSessionEvent.SubmissionStarted
+            FormSessionEvent.SubmissionStarted("operation-1", "idempotency-1", 4L)
         )
         val denied = accepted(
             submitting,
@@ -245,13 +345,13 @@ class FormSessionStateMachineTest {
         assertEquals(FormSubmissionOutcome.IN_FLIGHT, denied.submissionOutcome)
         assertEquals("AUTHORIZATION_REVOKED", denied.accessDeniedCode)
 
-        val completed = accepted(denied, FormSessionEvent.PersistenceConfirmed)
+        val completed = accepted(denied, FormSessionEvent.PersistenceConfirmed(receiptFor(denied)))
         assertEquals(FormSessionStatus.ACCESS_DENIED, completed.status)
         assertEquals(FormSubmissionOutcome.PERSISTED, completed.submissionOutcome)
         assertEquals("AUTHORIZATION_REVOKED", completed.accessDeniedCode)
         rejected(
             completed,
-            FormSessionEvent.PersistenceConfirmed,
+            FormSessionEvent.PersistenceConfirmed(receiptFor(ready)),
             "PERSISTENCE_CONFIRMATION_NOT_EXPECTED"
         )
     }
@@ -260,7 +360,7 @@ class FormSessionStateMachineTest {
     fun revokedInFlightSubmissionCannotBeCancelledBeforeOutcome() {
         val submitting = accepted(
             readyToSubmit(initialized()),
-            FormSessionEvent.SubmissionStarted
+            FormSessionEvent.SubmissionStarted("operation-1", "idempotency-1", 4L)
         )
         val denied = accepted(
             submitting,
@@ -277,7 +377,7 @@ class FormSessionStateMachineTest {
     fun submissionFailureIsRecordedAfterAccessIsRevoked() {
         val submitting = accepted(
             readyToSubmit(initialized()),
-            FormSessionEvent.SubmissionStarted
+            FormSessionEvent.SubmissionStarted("operation-1", "idempotency-1", 4L)
         )
         val denied = accepted(
             submitting,
@@ -297,7 +397,7 @@ class FormSessionStateMachineTest {
     fun conflictIsRecordedAfterAccessIsRevoked() {
         val submitting = accepted(
             readyToSubmit(initialized()),
-            FormSessionEvent.SubmissionStarted
+            FormSessionEvent.SubmissionStarted("operation-1", "idempotency-1", 4L)
         )
         val denied = accepted(
             submitting,
@@ -425,7 +525,7 @@ class FormSessionStateMachineTest {
         assertEquals(FormSessionStatus.EDITING, revalidatedFinal.status)
         rejected(
             revalidatedFinal,
-            FormSessionEvent.SubmissionStarted,
+            FormSessionEvent.SubmissionStarted("operation-1", "idempotency-1", 4L),
             "SUBMISSION_REQUIRES_VALIDATED_SESSION"
         )
     }
@@ -475,7 +575,7 @@ class FormSessionStateMachineTest {
     fun submittingSessionCannotBeCancelled() {
         val submitting = accepted(
             readyToSubmit(initialized()),
-            FormSessionEvent.SubmissionStarted
+            FormSessionEvent.SubmissionStarted("operation-1", "idempotency-1", 4L)
         )
         rejected(
             submitting,
