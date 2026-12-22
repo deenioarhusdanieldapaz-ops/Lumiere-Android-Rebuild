@@ -1,5 +1,6 @@
 package app.lumiere.lifemanager.navigation
 
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -59,11 +60,11 @@ class UniversalNavigationCoordinatorTest {
         override fun checkAccess(
             request: UniversalNavigationRequest,
             destination: NavigationRouteDefinition
-        ): NavigationAccessDecision {
+        ): CompletableFuture<NavigationAccessDecision> {
             accessCalls.incrementAndGet()
             accessEntered?.countDown()
             releaseAccess?.await(3, TimeUnit.SECONDS)
-            return accessDecision
+            return CompletableFuture.completedFuture(accessDecision)
         }
 
         override fun prepareDestination(
@@ -264,4 +265,62 @@ class UniversalNavigationCoordinatorTest {
             executor.shutdownNow()
         }
     }
+
+    @Test
+    fun waitsForAsynchronousAuthorizationBeforePreparingDestination() {
+        val authorization = CompletableFuture<NavigationAccessDecision>()
+        val pipeline = object : FakePipeline() {
+            override fun checkAccess(
+                request: UniversalNavigationRequest,
+                destination: NavigationRouteDefinition
+            ): CompletableFuture<NavigationAccessDecision> {
+                accessCalls.incrementAndGet()
+                return authorization
+            }
+        }
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val coordinator = UniversalNavigationCoordinator(
+                DestinationResolver(registry()), pipeline, executor
+            )
+            val result = coordinator.submit(request("async-auth"))
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            while (pipeline.accessCalls.get() == 0 && System.nanoTime() < deadline) {
+                Thread.yield()
+            }
+            assertEquals(1, pipeline.accessCalls.get())
+            assertFalse(result.isDone)
+            assertEquals(0, pipeline.prepareCalls.get())
+
+            authorization.complete(NavigationAccessDecision.ALLOW)
+            assertEquals(
+                NavigationRequestOutcome.SUCCESS,
+                result.get(2, TimeUnit.SECONDS).outcome
+            )
+            assertEquals(1, pipeline.prepareCalls.get())
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun failedAuthorizationFutureIsRejectedClosed() {
+        val pipeline = object : FakePipeline() {
+            override fun checkAccess(
+                request: UniversalNavigationRequest,
+                destination: NavigationRouteDefinition
+            ): CompletableFuture<NavigationAccessDecision> =
+                CompletableFuture<NavigationAccessDecision>().also {
+                    it.completeExceptionally(IllegalStateException("authorization unavailable"))
+                }
+        }
+        val coordinator = UniversalNavigationCoordinator(
+            DestinationResolver(registry()), pipeline, Executor { it.run() }
+        )
+        val result = coordinator.submit(request("failed-async-auth")).get(1, TimeUnit.SECONDS)
+        assertEquals(NavigationRequestOutcome.ACCESS_DENIED, result.outcome)
+        assertEquals(0, pipeline.prepareCalls.get())
+        assertEquals(0, pipeline.navigationCalls.get())
+    }
+
 }

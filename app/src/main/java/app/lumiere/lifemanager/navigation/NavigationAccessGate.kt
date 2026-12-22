@@ -2,6 +2,7 @@ package app.lumiere.lifemanager.navigation
 
 import app.lumiere.lifemanager.cards.domain.CardPrivacyLevel
 import app.lumiere.lifemanager.security.SensitiveContentAccessPolicy
+import java.util.concurrent.CompletableFuture
 
 /**
  * Ephemeral facts supplied by the existing application access mechanisms for one opening.
@@ -20,7 +21,8 @@ data class NavigationAccessContext(
  * Implementations must provide fresh, opening-scoped facts and must not cache authorization.
  */
 fun interface NavigationAccessContextProvider {
-    fun currentContext(contract: UniversalNavigationContract): NavigationAccessContext?
+    /** May suspend while existing app mechanisms obtain fresh context or user confirmation. */
+    fun currentContext(contract: UniversalNavigationContract): CompletableFuture<NavigationAccessContext?>
 }
 
 /**
@@ -30,13 +32,27 @@ fun interface NavigationAccessContextProvider {
 class NavigationAccessGate(
     private val contextProvider: NavigationAccessContextProvider
 ) {
-    fun evaluate(contract: UniversalNavigationContract): NavigationAccessDecision {
-        val context = try {
+    fun evaluate(contract: UniversalNavigationContract): CompletableFuture<NavigationAccessDecision> {
+        val contextFuture = try {
             contextProvider.currentContext(contract)
         } catch (_: Exception) {
-            return NavigationAccessDecision.POLICY_UNAVAILABLE
-        } ?: return NavigationAccessDecision.CONTEXT_INVALID
+            return CompletableFuture.completedFuture(NavigationAccessDecision.POLICY_UNAVAILABLE)
+        }
 
+        return contextFuture.handle { context, failure ->
+            if (failure != null) {
+                NavigationAccessDecision.POLICY_UNAVAILABLE
+            } else {
+                evaluateContext(contract, context)
+            }
+        }
+    }
+
+    private fun evaluateContext(
+        contract: UniversalNavigationContract,
+        context: NavigationAccessContext?
+    ): NavigationAccessDecision {
+        if (context == null) return NavigationAccessDecision.CONTEXT_INVALID
         if (!context.contextValid) return NavigationAccessDecision.CONTEXT_INVALID
         if (context.accessExpired) return NavigationAccessDecision.ACCESS_EXPIRED
         if (!context.contextualAccessGranted) return NavigationAccessDecision.DENY
@@ -94,11 +110,20 @@ class AccessGatedNavigationCoordinatorPipeline(
     override fun checkAccess(
         request: UniversalNavigationRequest,
         destination: NavigationRouteDefinition
-    ): NavigationAccessDecision {
-        val gateDecision = accessGate.evaluate(destination.contract)
-        if (gateDecision != NavigationAccessDecision.ALLOW) return gateDecision
-        return delegate.checkAccess(request, destination)
-    }
+    ): CompletableFuture<NavigationAccessDecision> =
+        accessGate.evaluate(destination.contract).thenCompose { gateDecision ->
+            if (gateDecision != NavigationAccessDecision.ALLOW) {
+                CompletableFuture.completedFuture(gateDecision)
+            } else {
+                try {
+                    delegate.checkAccess(request, destination)
+                } catch (error: Exception) {
+                    CompletableFuture<NavigationAccessDecision>().also {
+                        it.completeExceptionally(error)
+                    }
+                }
+            }
+        }
 
     override fun prepareDestination(
         request: UniversalNavigationRequest,

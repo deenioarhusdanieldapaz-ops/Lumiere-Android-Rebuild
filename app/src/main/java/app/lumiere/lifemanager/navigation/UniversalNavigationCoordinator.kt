@@ -76,7 +76,7 @@ interface NavigationCoordinatorPipeline {
     fun checkAccess(
         request: UniversalNavigationRequest,
         destination: NavigationRouteDefinition
-    ): NavigationAccessDecision
+    ): CompletableFuture<NavigationAccessDecision>
 
     fun prepareDestination(
         request: UniversalNavigationRequest,
@@ -266,7 +266,14 @@ class UniversalNavigationCoordinator(
             transition(active, NavigationRequestState.CHECKING_ACCESS)
             if (stopIfCancelled(active)) return
 
-            when (pipeline.checkAccess(active.request, destination)) {
+            val accessDecision = try {
+                pipeline.checkAccess(active.request, destination).get()
+            } catch (_: Exception) {
+                NavigationAccessDecision.POLICY_UNAVAILABLE
+            }
+            if (stopIfCancelled(active)) return
+
+            when (accessDecision) {
                 NavigationAccessDecision.ALLOW -> Unit
                 NavigationAccessDecision.DENY ->
                     return finish(active, NavigationRequestState.REJECTED, result(active, NavigationRequestOutcome.ACCESS_DENIED))

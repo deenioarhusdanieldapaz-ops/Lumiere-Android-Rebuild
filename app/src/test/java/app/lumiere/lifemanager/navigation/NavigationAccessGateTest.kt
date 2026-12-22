@@ -1,5 +1,7 @@
 package app.lumiere.lifemanager.navigation
 
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -18,7 +20,7 @@ class NavigationAccessGateTest {
     )
 
     private fun gate(context: NavigationAccessContext?) =
-        NavigationAccessGate(NavigationAccessContextProvider { context })
+        NavigationAccessGate(NavigationAccessContextProvider { CompletableFuture.completedFuture(context) })
 
     private fun context(
         contextual: Boolean = true,
@@ -38,7 +40,7 @@ class NavigationAccessGateTest {
     fun l0AllowsPublicNavigationWithValidContext() {
         assertEquals(
             NavigationAccessDecision.ALLOW,
-            gate(context()).evaluate(contract(NavigationLevel.L0))
+            gate(context()).evaluate(contract(NavigationLevel.L0)).get(1, TimeUnit.SECONDS)
         )
     }
 
@@ -46,7 +48,7 @@ class NavigationAccessGateTest {
     fun l1RequiresValidContextualAccess() {
         assertEquals(
             NavigationAccessDecision.DENY,
-            gate(context(contextual = false)).evaluate(contract(NavigationLevel.L1))
+            gate(context(contextual = false)).evaluate(contract(NavigationLevel.L1)).get(1, TimeUnit.SECONDS)
         )
     }
 
@@ -54,7 +56,7 @@ class NavigationAccessGateTest {
     fun invalidContextFailsClosed() {
         assertEquals(
             NavigationAccessDecision.CONTEXT_INVALID,
-            gate(context(valid = false)).evaluate(contract(NavigationLevel.L0))
+            gate(context(valid = false)).evaluate(contract(NavigationLevel.L0)).get(1, TimeUnit.SECONDS)
         )
     }
 
@@ -62,7 +64,7 @@ class NavigationAccessGateTest {
     fun missingContextFailsClosed() {
         assertEquals(
             NavigationAccessDecision.CONTEXT_INVALID,
-            gate(null).evaluate(contract(NavigationLevel.L1))
+            gate(null).evaluate(contract(NavigationLevel.L1)).get(1, TimeUnit.SECONDS)
         )
     }
 
@@ -70,7 +72,7 @@ class NavigationAccessGateTest {
     fun expiredAccessIsRejected() {
         assertEquals(
             NavigationAccessDecision.ACCESS_EXPIRED,
-            gate(context(expired = true)).evaluate(contract(NavigationLevel.L2))
+            gate(context(expired = true)).evaluate(contract(NavigationLevel.L2)).get(1, TimeUnit.SECONDS)
         )
     }
 
@@ -78,11 +80,11 @@ class NavigationAccessGateTest {
     fun l2RequiresAuthenticationForThisOpening() {
         assertEquals(
             NavigationAccessDecision.AUTHENTICATION_REQUIRED,
-            gate(context()).evaluate(contract(NavigationLevel.L2))
+            gate(context()).evaluate(contract(NavigationLevel.L2)).get(1, TimeUnit.SECONDS)
         )
         assertEquals(
             NavigationAccessDecision.ALLOW,
-            gate(context(authenticated = true)).evaluate(contract(NavigationLevel.L2))
+            gate(context(authenticated = true)).evaluate(contract(NavigationLevel.L2)).get(1, TimeUnit.SECONDS)
         )
     }
 
@@ -90,16 +92,16 @@ class NavigationAccessGateTest {
     fun l3RequiresStrongAuthenticationForThisOpening() {
         assertEquals(
             NavigationAccessDecision.AUTHENTICATION_REQUIRED,
-            gate(context()).evaluate(contract(NavigationLevel.L3))
+            gate(context()).evaluate(contract(NavigationLevel.L3)).get(1, TimeUnit.SECONDS)
         )
         assertEquals(
             NavigationAccessDecision.STEP_UP_REQUIRED,
-            gate(context(authenticated = true)).evaluate(contract(NavigationLevel.L3))
+            gate(context(authenticated = true)).evaluate(contract(NavigationLevel.L3)).get(1, TimeUnit.SECONDS)
         )
         assertEquals(
             NavigationAccessDecision.ALLOW,
             gate(context(authenticated = true, strong = true))
-                .evaluate(contract(NavigationLevel.L3))
+                .evaluate(contract(NavigationLevel.L3)).get(1, TimeUnit.SECONDS)
         )
     }
 
@@ -110,7 +112,7 @@ class NavigationAccessGateTest {
         )
         assertEquals(
             NavigationAccessDecision.POLICY_UNAVAILABLE,
-            unavailable.evaluate(contract(NavigationLevel.L0))
+            unavailable.evaluate(contract(NavigationLevel.L0)).get(1, TimeUnit.SECONDS)
         )
     }
 
@@ -121,9 +123,9 @@ class NavigationAccessGateTest {
             override fun checkAccess(
                 request: UniversalNavigationRequest,
                 destination: NavigationRouteDefinition
-            ): NavigationAccessDecision {
+            ): CompletableFuture<NavigationAccessDecision> {
                 delegateCalled = true
-                return NavigationAccessDecision.DENY
+                return CompletableFuture.completedFuture(NavigationAccessDecision.DENY)
             }
 
             override fun prepareDestination(
@@ -145,7 +147,7 @@ class NavigationAccessGateTest {
             purpose = "open"
         )
 
-        assertEquals(NavigationAccessDecision.DENY, gated.checkAccess(request, destination))
+        assertEquals(NavigationAccessDecision.DENY, gated.checkAccess(request, destination).get(1, TimeUnit.SECONDS))
         assertTrue(delegateCalled)
     }
 
@@ -158,7 +160,7 @@ class NavigationAccessGateTest {
                 destination: NavigationRouteDefinition
             ): NavigationAccessDecision {
                 delegateCalled = true
-                return NavigationAccessDecision.ALLOW
+                return CompletableFuture.completedFuture(NavigationAccessDecision.ALLOW)
             }
 
             override fun prepareDestination(
@@ -185,8 +187,39 @@ class NavigationAccessGateTest {
 
         assertEquals(
             NavigationAccessDecision.DENY,
-            gated.checkAccess(request, destination)
+            gated.checkAccess(request, destination).get(1, TimeUnit.SECONDS)
         )
         assertFalse(delegateCalled)
     }
+
+    @Test
+    fun waitsForAsynchronousOpeningContextBeforeDeciding() {
+        val pending = CompletableFuture<NavigationAccessContext?>()
+        val asynchronousGate = NavigationAccessGate(
+            NavigationAccessContextProvider { pending }
+        )
+        val decision = asynchronousGate.evaluate(contract(NavigationLevel.L3))
+
+        assertFalse(decision.isDone)
+        pending.complete(context(authenticated = true, strong = true))
+        assertEquals(
+            NavigationAccessDecision.ALLOW,
+            decision.get(1, TimeUnit.SECONDS)
+        )
+    }
+
+    @Test
+    fun exceptionalContextFutureFailsClosed() {
+        val failed = CompletableFuture<NavigationAccessContext?>().also {
+            it.completeExceptionally(IllegalStateException("context unavailable"))
+        }
+        val asynchronousGate = NavigationAccessGate(
+            NavigationAccessContextProvider { failed }
+        )
+        assertEquals(
+            NavigationAccessDecision.POLICY_UNAVAILABLE,
+            asynchronousGate.evaluate(contract(NavigationLevel.L0)).get(1, TimeUnit.SECONDS)
+        )
+    }
+
 }
