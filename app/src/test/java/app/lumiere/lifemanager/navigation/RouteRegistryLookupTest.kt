@@ -12,7 +12,7 @@ class RouteRegistryLookupTest {
         navigationLevel = NavigationLevel.L1,
         accessRequirement = NavigationAccessRequirement(NavigationLevel.L1),
         returnPolicy = NavigationReturnPolicy.KEEP_ORIGIN,
-        restorationPolicy = NavigationRestorationPolicy.RESTORE_PARENT
+        restorationPolicy = NavigationRestorationPolicy.RESTORE_EXACT
     )
 
     @Test
