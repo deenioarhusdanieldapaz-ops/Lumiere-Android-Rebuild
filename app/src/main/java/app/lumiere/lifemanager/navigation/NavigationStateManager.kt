@@ -1,12 +1,14 @@
 package app.lumiere.lifemanager.navigation
 
 import androidx.navigation.NavController
+import java.util.Collections
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -97,7 +99,7 @@ class NavigationStateManager(
                 val previous = mutableState.value
                 mutableState.value = previous.copy(
                     currentDestination = current,
-                    backStack = projection,
+                    backStack = Collections.unmodifiableList(ArrayList(projection)),
                     navigationStatus = NavigationStatus.READY,
                     revision = previous.revision + 1
                 )
