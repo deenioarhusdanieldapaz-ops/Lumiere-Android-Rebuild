@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 fun AccessControlledDestination(
     contract: UniversalNavigationContract,
     accessGate: NavigationAccessGate,
+    restorationReady: Boolean,
     content: @Composable () -> Unit
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -32,7 +33,7 @@ fun AccessControlledDestination(
         mutableStateOf("A verificar autorização de acesso...")
     }
 
-    DisposableEffect(lifecycleOwner, contract, accessGate) {
+    DisposableEffect(lifecycleOwner, contract, accessGate, restorationReady) {
         val lifecycle = lifecycleOwner.lifecycle
         val mainHandler = Handler(Looper.getMainLooper())
         var generation = 0
@@ -67,7 +68,14 @@ fun AccessControlledDestination(
 
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> revalidate()
+                Lifecycle.Event.ON_RESUME -> {
+                    if (restorationReady) {
+                        revalidate()
+                    } else {
+                        accessGranted = false
+                        status = "A validar política de restauração..."
+                    }
+                }
                 Lifecycle.Event.ON_PAUSE,
                 Lifecycle.Event.ON_STOP,
                 Lifecycle.Event.ON_DESTROY -> {
@@ -87,7 +95,7 @@ fun AccessControlledDestination(
         }
     }
 
-    if (accessGranted) {
+    if (restorationReady && accessGranted) {
         content()
     } else {
         Text(status)
