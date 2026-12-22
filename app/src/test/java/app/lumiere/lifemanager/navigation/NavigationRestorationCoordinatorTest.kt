@@ -3,7 +3,6 @@ package app.lumiere.lifemanager.navigation
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
