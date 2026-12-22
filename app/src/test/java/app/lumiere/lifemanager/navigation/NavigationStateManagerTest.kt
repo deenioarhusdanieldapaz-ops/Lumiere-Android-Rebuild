@@ -89,10 +89,13 @@ class NavigationStateManagerTest {
     fun reportsControllerRejectionWithoutInventingAStackChange() {
         val controller = FakeController()
         val manager = NavigationStateManager(controller, "global:home")
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        manager.start(scope)
         assertEquals(
             NavigationStateResult.Failed("NAV_CONTROLLER_REJECTED_OPERATION"),
             manager.execute(NavigationOperation.POP_TO, targetRoute = "global:missing")
         )
         assertEquals(listOf("global:home"), manager.state.value.backStack)
+        manager.close()
     }
 }
