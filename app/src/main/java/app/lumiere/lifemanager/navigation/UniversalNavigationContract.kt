@@ -128,11 +128,30 @@ object UniversalNavigationContractValidator {
         if (contract.accessRequirement.level != contract.navigationLevel) {
             errors += "ACCESS_LEVEL_MISMATCH"
         }
-        if (contract.navigationLevel == NavigationLevel.L3 &&
-            !contract.accessRequirement.strongAuthenticationRequired
-        ) {
-            errors += "L3_REQUIRES_STRONG_AUTHENTICATION"
+
+        when (contract.navigationLevel) {
+            NavigationLevel.L0, NavigationLevel.L1 -> {
+                if (contract.accessRequirement.authenticationRequired ||
+                    contract.accessRequirement.strongAuthenticationRequired
+                ) {
+                    errors += "L0_L1_MUST_NOT_REQUIRE_AUTHENTICATION"
+                }
+            }
+            NavigationLevel.L2 -> {
+                if (!contract.accessRequirement.authenticationRequired) {
+                    errors += "L2_REQUIRES_AUTHENTICATION"
+                }
+            }
+            NavigationLevel.L3 -> {
+                if (!contract.accessRequirement.authenticationRequired) {
+                    errors += "L3_REQUIRES_AUTHENTICATION"
+                }
+                if (!contract.accessRequirement.strongAuthenticationRequired) {
+                    errors += "L3_REQUIRES_STRONG_AUTHENTICATION"
+                }
+            }
         }
+
         if (contract.destinationType == NavigationDestinationType.GLOBAL &&
             contract.moduleId != "global"
         ) {

@@ -71,6 +71,56 @@ class UniversalNavigationContractTest {
     }
 
     @Test
+    fun l2CannotDisableAuthentication() {
+        val contract = validContract(
+            level = NavigationLevel.L2,
+            access = NavigationAccessRequirement(
+                level = NavigationLevel.L2,
+                authenticationRequired = false,
+                strongAuthenticationRequired = false
+            )
+        )
+        val result = UniversalNavigationContractValidator.validate(contract)
+        assertTrue(result is NavigationContractValidation.Invalid)
+        assertTrue((result as NavigationContractValidation.Invalid)
+            .reasons.contains("L2_REQUIRES_AUTHENTICATION"))
+    }
+
+    @Test
+    fun l3CannotDisableAuthentication() {
+        val contract = validContract(
+            level = NavigationLevel.L3,
+            access = NavigationAccessRequirement(
+                level = NavigationLevel.L3,
+                authenticationRequired = false,
+                strongAuthenticationRequired = true
+            )
+        )
+        val result = UniversalNavigationContractValidator.validate(contract)
+        assertTrue(result is NavigationContractValidation.Invalid)
+        assertTrue((result as NavigationContractValidation.Invalid)
+            .reasons.contains("L3_REQUIRES_AUTHENTICATION"))
+    }
+
+    @Test
+    fun l0AndL1CannotRequireAuthenticationInContract() {
+        listOf(NavigationLevel.L0, NavigationLevel.L1).forEach { level ->
+            val contract = validContract(
+                level = level,
+                access = NavigationAccessRequirement(
+                    level = level,
+                    authenticationRequired = true,
+                    strongAuthenticationRequired = false
+                )
+            )
+            val result = UniversalNavigationContractValidator.validate(contract)
+            assertTrue(result is NavigationContractValidation.Invalid)
+            assertTrue((result as NavigationContractValidation.Invalid)
+                .reasons.contains("L0_L1_MUST_NOT_REQUIRE_AUTHENTICATION"))
+        }
+    }
+
+    @Test
     fun accessLevelMustMatchNavigationLevel() {
         val contract = validContract(
             level = NavigationLevel.L2,
