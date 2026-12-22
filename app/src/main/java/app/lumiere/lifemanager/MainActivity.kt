@@ -1,6 +1,8 @@
 package app.lumiere.lifemanager
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.biometric.AuthenticationRequest.Biometric
@@ -29,13 +31,30 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.lumiere.lifemanager.forms.ui.LumiereUniversalFormPreviewScreen
 import app.lumiere.lifemanager.navigation.NavControllerNavigationPort
-import app.lumiere.lifemanager.navigation.NavigationOperation
+import app.lumiere.lifemanager.navigation.AccessGatedNavigationCoordinatorPipeline
+import app.lumiere.lifemanager.navigation.DestinationResolver
+import app.lumiere.lifemanager.navigation.MainThreadNavigationCoordinatorPipeline
+import app.lumiere.lifemanager.navigation.NavigationAccessGate
+import app.lumiere.lifemanager.navigation.NavigationAccessRequirement
+import app.lumiere.lifemanager.navigation.NavigationDestinationType
+import app.lumiere.lifemanager.navigation.NavigationLevel
+import app.lumiere.lifemanager.navigation.NavigationModuleManifest
+import app.lumiere.lifemanager.navigation.NavigationRestorationPolicy
+import app.lumiere.lifemanager.navigation.NavigationReturnPolicy
+import app.lumiere.lifemanager.navigation.NavigationRouteDefinition
+import app.lumiere.lifemanager.navigation.ManifestRegistrationResult
+import app.lumiere.lifemanager.navigation.PublicRoutesOnlyNavigationAccessContextProvider
+import app.lumiere.lifemanager.navigation.RouteRegistry
+import app.lumiere.lifemanager.navigation.UniversalNavigationContract
+import app.lumiere.lifemanager.navigation.UniversalNavigationCoordinator
+import app.lumiere.lifemanager.navigation.UniversalNavigationRequest
 import app.lumiere.lifemanager.navigation.NavigationStateManager
 import app.lumiere.lifemanager.security.BiometricKeyInvalidatedException
 import app.lumiere.lifemanager.security.BiometricKeyManagement
 import app.lumiere.lifemanager.security.BiometricKeyUnavailableException
 import app.lumiere.lifemanager.ui.theme.LumiereTheme
 import java.security.SecureRandom
+import java.util.UUID
 import kotlinx.coroutines.launch
 
 private const val HOME_ROUTE = "global:home"
@@ -44,6 +63,7 @@ private const val UNIVERSAL_FORM_PREVIEW_ROUTE = "global:forms-preview"
 class MainActivity : ComponentActivity() {
     private val biometricStatus = mutableStateOf("A proteção biométrica ainda não foi testada.")
     private val backupStatus = mutableStateOf("O backup ainda não foi testado.")
+    private val navigationStatus = mutableStateOf("Navegação central ainda não foi utilizada.")
     private val biometricKeys = BiometricKeyManagement()
     private var pendingChallenge: ByteArray? = null
 
@@ -77,6 +97,9 @@ class MainActivity : ComponentActivity() {
             val navigationStateManager = remember(navController) {
                 NavigationStateManager(NavControllerNavigationPort(navController), HOME_ROUTE)
             }
+            val navigationCoordinator = remember(navigationStateManager) {
+                createNavigationCoordinator(navigationStateManager)
+            }
 
             DisposableEffect(navigationStateManager, scope) {
                 navigationStateManager.start(scope)
@@ -95,9 +118,10 @@ class MainActivity : ComponentActivity() {
                                 Text("Lumière Life Manager")
                                 Button(
                                     onClick = {
-                                        navigationStateManager.execute(
-                                            NavigationOperation.PUSH,
-                                            route = UNIVERSAL_FORM_PREVIEW_ROUTE
+                                        submitNavigation(
+                                            navigationCoordinator,
+                                            UNIVERSAL_FORM_PREVIEW_ROUTE,
+                                            "open-public-form-preview"
                                         )
                                     },
                                     modifier = Modifier.padding(top = 24.dp)
@@ -111,6 +135,7 @@ class MainActivity : ComponentActivity() {
                                     Text("Testar proteção biométrica")
                                 }
                                 Text(biometricStatus.value, modifier = Modifier.padding(top = 20.dp))
+                                Text(navigationStatus.value, modifier = Modifier.padding(top = 12.dp))
                                 Button(
                                     onClick = {
                                         backupStatus.value = "A criar e validar o backup..."
@@ -140,14 +165,100 @@ class MainActivity : ComponentActivity() {
                         composable(UNIVERSAL_FORM_PREVIEW_ROUTE) {
                             LumiereUniversalFormPreviewScreen(
                                 onBack = {
-                                    navigationStateManager.execute(
-                                        operation = NavigationOperation.POP_TO,
-                                        targetRoute = HOME_ROUTE
+                                    submitNavigation(
+                                        navigationCoordinator,
+                                        HOME_ROUTE,
+                                        "return-to-public-home"
                                     )
                                 }
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+
+
+    private fun createNavigationCoordinator(
+        navigationStateManager: NavigationStateManager
+    ): UniversalNavigationCoordinator {
+        val registry = RouteRegistry()
+        val publicRoutes = listOf(
+            NavigationRouteDefinition(
+                contract = UniversalNavigationContract(
+                    routeId = HOME_ROUTE,
+                    destinationId = "global.home",
+                    moduleId = "global",
+                    destinationType = NavigationDestinationType.GLOBAL,
+                    navigationLevel = NavigationLevel.L0,
+                    accessRequirement = NavigationAccessRequirement(
+                        level = NavigationLevel.L0,
+                        authenticationRequired = false,
+                        strongAuthenticationRequired = false
+                    ),
+                    returnPolicy = NavigationReturnPolicy.NO_RETURN,
+                    restorationPolicy = NavigationRestorationPolicy.RESTORE_SAFE_ROOT
+                )
+            ),
+            NavigationRouteDefinition(
+                contract = UniversalNavigationContract(
+                    routeId = UNIVERSAL_FORM_PREVIEW_ROUTE,
+                    destinationId = "global.forms-preview",
+                    moduleId = "global",
+                    destinationType = NavigationDestinationType.GLOBAL,
+                    navigationLevel = NavigationLevel.L0,
+                    accessRequirement = NavigationAccessRequirement(
+                        level = NavigationLevel.L0,
+                        authenticationRequired = false,
+                        strongAuthenticationRequired = false
+                    ),
+                    returnPolicy = NavigationReturnPolicy.RETURN_TO_ROOT,
+                    restorationPolicy = NavigationRestorationPolicy.RESTORE_PARENT
+                )
+            )
+        )
+        val registration = registry.register(
+            NavigationModuleManifest.create(moduleId = "global", routes = publicRoutes)
+        )
+        check(registration is ManifestRegistrationResult.Published) {
+            "PUBLIC_ROUTE_MANIFEST_REJECTED"
+        }
+
+        val delegate = MainThreadNavigationCoordinatorPipeline(
+            navigationStateManager = navigationStateManager,
+            mainHandler = Handler(Looper.getMainLooper())
+        )
+        val gatedPipeline = AccessGatedNavigationCoordinatorPipeline(
+            delegate = delegate,
+            accessGate = NavigationAccessGate(
+                PublicRoutesOnlyNavigationAccessContextProvider()
+            )
+        )
+        return UniversalNavigationCoordinator(
+            destinationResolver = DestinationResolver(registry),
+            pipeline = gatedPipeline
+        )
+    }
+
+    private fun submitNavigation(
+        coordinator: UniversalNavigationCoordinator,
+        routeId: String,
+        purpose: String
+    ) {
+        val request = UniversalNavigationRequest(
+            requestId = UUID.randomUUID().toString(),
+            routeId = routeId,
+            requestedAtEpochMillis = System.currentTimeMillis(),
+            purpose = purpose
+        )
+        coordinator.submit(request).whenComplete { result, failure ->
+            Handler(Looper.getMainLooper()).post {
+                navigationStatus.value = when {
+                    failure != null -> "Navegação recusada: falha interna."
+                    result?.outcome == app.lumiere.lifemanager.navigation.NavigationRequestOutcome.SUCCESS ->
+                        "Navegação concluída pelo coordenador universal."
+                    else -> "Navegação recusada: ${result?.outcome ?: "resultado indisponível"}."
                 }
             }
         }

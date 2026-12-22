@@ -106,6 +106,22 @@ class NavigationAccessGateTest {
     }
 
     @Test
+    fun publicOnlyRuntimeProviderAllowsL0AndDeniesL1L2L3() {
+        val publicOnly = NavigationAccessGate(PublicRoutesOnlyNavigationAccessContextProvider())
+        assertEquals(
+            NavigationAccessDecision.ALLOW,
+            publicOnly.evaluate(contract(NavigationLevel.L0)).get(1, TimeUnit.SECONDS)
+        )
+        listOf(NavigationLevel.L1, NavigationLevel.L2, NavigationLevel.L3).forEach { level ->
+            assertEquals(
+                "Expected $level to remain blocked without contextual authorization",
+                NavigationAccessDecision.DENY,
+                publicOnly.evaluate(contract(level)).get(1, TimeUnit.SECONDS)
+            )
+        }
+    }
+
+    @Test
     fun providerFailureFailsClosedAsPolicyUnavailable() {
         val unavailable = NavigationAccessGate(
             NavigationAccessContextProvider { throw IllegalStateException("unavailable") }

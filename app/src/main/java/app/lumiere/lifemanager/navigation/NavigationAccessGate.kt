@@ -99,6 +99,31 @@ class NavigationAccessGate(
     }
 }
 
+
+/**
+ * Temporary runtime policy: only explicitly public L0 destinations may open.
+ * L1-L3 are denied until a real, opening-scoped contextual access source is integrated.
+ * This provider does not authenticate and never treats the biometric demo as authorization.
+ */
+class PublicRoutesOnlyNavigationAccessContextProvider : NavigationAccessContextProvider {
+    override fun currentContext(
+        contract: UniversalNavigationContract
+    ): CompletableFuture<NavigationAccessContext?> =
+        CompletableFuture.completedFuture(
+            if (contract.navigationLevel == NavigationLevel.L0) {
+                NavigationAccessContext(
+                    contextValid = true,
+                    contextualAccessGranted = true
+                )
+            } else {
+                NavigationAccessContext(
+                    contextValid = true,
+                    contextualAccessGranted = false
+                )
+            }
+        )
+}
+
 /**
  * Decorates the coordinator pipeline without replacing its existing authorization checks.
  * The new gate must allow first; then the delegate's established policy is still evaluated.
