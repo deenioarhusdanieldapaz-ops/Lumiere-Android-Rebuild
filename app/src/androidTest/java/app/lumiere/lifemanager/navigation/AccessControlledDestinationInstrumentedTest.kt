@@ -14,7 +14,9 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -200,7 +202,7 @@ class AccessControlledDestinationInstrumentedTest {
     private fun allowedContext() = NavigationAccessContext(contextValid = true)
 
     private class QueuedAccessContextProvider : NavigationAccessContextProvider {
-        val requests = mutableListOf<CompletableFuture<NavigationAccessContext?>>()
+        val requests = CopyOnWriteArrayList<CompletableFuture<NavigationAccessContext?>>()
 
         override fun currentContext(
             contract: UniversalNavigationContract
@@ -215,9 +217,11 @@ class AccessControlledDestinationInstrumentedTest {
             get() = registry
 
         init {
-            registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
-            registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
-            registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+                registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+                registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+            }
         }
 
         fun pauseAndResume() {
