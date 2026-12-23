@@ -3,17 +3,15 @@ package app.lumiere.lifemanager.dashboard.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -36,11 +34,10 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Dashboard shell for the approved Phase 4 / Block 2 / Area 2 design.
+ * Global Dashboard shell.
  *
- * Only device date and already-existing actions are shown as available. Domain sections remain
- * explicitly unavailable until their owning modules expose trusted read contracts. No sample,
- * placeholder, or fabricated business data is generated here.
+ * Domain modules are intentionally outside this screen in the current phase. The layout provides
+ * a stable global entry point and keeps existing global actions available without fabricated data.
  */
 @Composable
 fun LumiereDashboardScreen(
@@ -52,112 +49,58 @@ fun LumiereDashboardScreen(
     onCreateBackup: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val today = LocalDate.now()
-    val dateLabel = today.format(
-        DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM 'de' yyyy", Locale("pt", "MZ"))
-    ).replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale("pt", "MZ")) else it.toString() }
+    val locale = Locale("pt", "MZ")
+    val dateLabel = LocalDate.now().format(
+        DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM 'de' yyyy", locale)
+    ).replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
 
-    Surface(
-        modifier = modifier.fillMaxSize(),
-        color = LumiereColors.Noir
-    ) {
-        BoxWithConstraints {
-            val wideLayout = maxWidth >= 600.dp
-            Column(
+    Surface(modifier = modifier.fillMaxSize(), color = LumiereColors.Noir) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = LumiereSpacing.lg)
+                .padding(top = LumiereSpacing.lg, bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(LumiereSpacing.lg)
+        ) {
+            DashboardHeader()
+
+            WelcomePanel(dateLabel = dateLabel)
+
+            SectionHeading(
+                title = "O teu espaço",
+                subtitle = "Um ponto de partida para organizar a tua vida."
+            )
+            OverviewPanel()
+
+            SectionHeading(
+                title = "Ferramentas globais",
+                subtitle = "Ações disponíveis nesta versão."
+            )
+            GlobalTools(
+                onOpenFormsPreview = onOpenFormsPreview,
+                onStartBiometricCheck = onStartBiometricCheck,
+                onCreateBackup = onCreateBackup
+            )
+
+            SectionHeading(
+                title = "Estado da aplicação",
+                subtitle = "Informação das funcionalidades globais ligadas."
+            )
+            ApplicationStatus(
+                biometricStatus = biometricStatus,
+                backupStatus = backupStatus,
+                navigationStatus = navigationStatus
+            )
+
+            Text(
+                text = "LUMIÈRE  •  LIFE MANAGER",
+                style = MaterialTheme.typography.labelSmall,
+                color = LumiereColors.Bronze,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = if (wideLayout) 32.dp else 20.dp)
-                    .padding(top = 24.dp, bottom = 36.dp),
-                verticalArrangement = Arrangement.spacedBy(LumiereSpacing.lg)
-            ) {
-                DashboardHeader()
-                WelcomeCard(dateLabel = dateLabel)
-
-                SectionHeading(title = "A tua atenção", subtitle = "O que merece a tua atenção")
-                UnavailableSectionCard(
-                    description = "Os alertas e itens prioritários aparecerão quando as respetivas fontes estiverem integradas."
-                )
-
-                SectionHeading(title = "Compromissos próximos", subtitle = "O que tens agendado")
-                UnavailableSectionCard(
-                    description = "Ainda não existe uma fonte de compromissos ligada ao Dashboard."
-                )
-
-                if (wideLayout) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(LumiereSpacing.md)
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            SectionHeading(title = "Tarefas e atividades")
-                            UnavailableSectionCard(
-                                description = "Os dados serão apresentados a partir do módulo responsável."
-                            )
-                        }
-                        Column(Modifier.weight(1f)) {
-                            SectionHeading(title = "Projetos e objetivos")
-                            UnavailableSectionCard(
-                                description = "Os dados serão apresentados a partir do módulo responsável."
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(LumiereSpacing.md)
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            SectionHeading(title = "Hábitos")
-                            UnavailableSectionCard(
-                                description = "A informação dos hábitos ainda não está ligada."
-                            )
-                        }
-                        Column(Modifier.weight(1f)) {
-                            SectionHeading(title = "Insights e recomendações")
-                            UnavailableSectionCard(
-                                description = "Não serão mostradas recomendações sem uma fonte real."
-                            )
-                        }
-                    }
-                } else {
-                    SectionHeading(title = "Tarefas e atividades")
-                    UnavailableSectionCard(
-                        description = "Os dados serão apresentados a partir do módulo responsável."
-                    )
-                    SectionHeading(title = "Projetos e objetivos")
-                    UnavailableSectionCard(
-                        description = "Os dados serão apresentados a partir do módulo responsável."
-                    )
-                    SectionHeading(title = "Hábitos")
-                    UnavailableSectionCard(
-                        description = "A informação dos hábitos ainda não está ligada."
-                    )
-                    SectionHeading(title = "Insights e recomendações")
-                    UnavailableSectionCard(
-                        description = "Não serão mostradas recomendações sem uma fonte real."
-                    )
-                }
-
-                SectionHeading(title = "Acessos rápidos", subtitle = "Ferramentas já disponíveis")
-                QuickActions(
-                    onOpenFormsPreview = onOpenFormsPreview,
-                    onStartBiometricCheck = onStartBiometricCheck,
-                    onCreateBackup = onCreateBackup
-                )
-
-                StatusCard(title = "Proteção biométrica", status = biometricStatus)
-                StatusCard(title = "Backup", status = backupStatus)
-                StatusCard(title = "Navegação", status = navigationStatus)
-
-                Text(
-                    text = "LUMIÈRE LIFE MANAGER",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = LumiereColors.MutedIvory,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = LumiereSpacing.sm),
-                )
-            }
+                    .fillMaxWidth()
+                    .padding(top = LumiereSpacing.sm)
+            )
         }
     }
 }
@@ -169,10 +112,10 @@ private fun DashboardHeader() {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = "✦  LUMIÈRE",
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.headlineSmall,
                 color = LumiereColors.Gold,
                 fontWeight = FontWeight.SemiBold
             )
@@ -182,38 +125,51 @@ private fun DashboardHeader() {
                 color = LumiereColors.MutedIvory
             )
         }
-        Text(
-            text = "NOIR  /  DOURADO",
-            style = MaterialTheme.typography.labelSmall,
-            color = LumiereColors.Bronze
-        )
+        Surface(
+            color = LumiereColors.SurfaceElevated,
+            shape = RoundedCornerShape(50)
+        ) {
+            Text(
+                text = "ESPAÇO PESSOAL",
+                style = MaterialTheme.typography.labelSmall,
+                color = LumiereColors.Bronze,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+        }
     }
 }
 
 @Composable
-private fun WelcomeCard(dateLabel: String) {
+private fun WelcomePanel(dateLabel: String) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = LumiereColors.SurfaceElevated)
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier.padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(LumiereSpacing.sm)
         ) {
             Text(
-                text = "O teu espaço. O teu ritmo.",
-                style = MaterialTheme.typography.headlineSmall,
-                color = LumiereColors.Ivory
+                text = "Bem-vindo à tua Lumière.",
+                style = MaterialTheme.typography.headlineMedium,
+                color = LumiereColors.Ivory,
+                modifier = Modifier.semantics { heading() }
             )
             Text(
                 text = dateLabel,
                 style = MaterialTheme.typography.bodyMedium,
                 color = LumiereColors.Gold
             )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(LumiereColors.Border)
+            )
             Text(
-                text = "Uma visão clara do que está ligado à tua Lumière.",
-                style = MaterialTheme.typography.bodyMedium,
+                text = "O teu espaço para acompanhar, organizar e cuidar do que é importante.",
+                style = MaterialTheme.typography.bodyLarge,
                 color = LumiereColors.MutedIvory
             )
         }
@@ -221,124 +177,166 @@ private fun WelcomeCard(dateLabel: String) {
 }
 
 @Composable
-private fun SectionHeading(title: String, subtitle: String? = null) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+private fun OverviewPanel() {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = LumiereColors.Surface)
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(LumiereSpacing.sm)
+        ) {
+            Text(
+                text = "Uma visão, tudo no seu lugar.",
+                style = MaterialTheme.typography.titleMedium,
+                color = LumiereColors.Ivory
+            )
+            Text(
+                text = "Este Dashboard é a entrada principal da aplicação. As áreas de trabalho serão ligadas aqui nas próximas fases, respeitando a navegação, os dados e as permissões de cada área.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = LumiereColors.MutedIvory
+            )
+            Text(
+                text = "Estrutura global preparada para crescer.",
+                style = MaterialTheme.typography.labelMedium,
+                color = LumiereColors.Gold
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionHeading(title: String, subtitle: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
             color = LumiereColors.Ivory,
             modifier = Modifier.semantics { heading() }
         )
-        if (subtitle != null) {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = LumiereColors.MutedIvory
-            )
-        }
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = LumiereColors.MutedIvory
+        )
     }
 }
 
 @Composable
-private fun UnavailableSectionCard(description: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = LumiereColors.Surface)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(42.dp)
-                    .background(LumiereColors.Bronze, RoundedCornerShape(2.dp))
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "Indisponível nesta integração",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = LumiereColors.Gold
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LumiereColors.MutedIvory
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickActions(
+private fun GlobalTools(
     onOpenFormsPreview: () -> Unit,
     onStartBiometricCheck: () -> Unit,
     onCreateBackup: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(LumiereSpacing.sm)) {
-        QuickActionButton(
-            label = "Pré-visualizar Formulário Universal",
+        GlobalToolButton(
+            title = "Formulário Universal",
+            description = "Abrir a pré-visualização do sistema de formulários.",
             onClick = onOpenFormsPreview
         )
-        QuickActionButton(
-            label = "Testar proteção biométrica",
+        GlobalToolButton(
+            title = "Proteção biométrica",
+            description = "Verificar a autenticação biométrica deste dispositivo.",
             onClick = onStartBiometricCheck
         )
-        QuickActionButton(
-            label = "Criar backup de teste",
+        GlobalToolButton(
+            title = "Backup e recuperação",
+            description = "Criar um backup de teste dos dados locais.",
             onClick = onCreateBackup
         )
     }
 }
 
 @Composable
-private fun QuickActionButton(label: String, onClick: () -> Unit) {
+private fun GlobalToolButton(
+    title: String,
+    description: String,
+    onClick: () -> Unit
+) {
     Button(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp),
-        shape = RoundedCornerShape(12.dp),
+            .height(76.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = LumiereColors.SurfaceElevated,
-            contentColor = LumiereColors.Gold
+            contentColor = LumiereColors.Ivory
+        ),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            horizontal = 16.dp,
+            vertical = 10.dp
         )
     ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = LumiereColors.Gold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = LumiereColors.MutedIvory,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ApplicationStatus(
+    biometricStatus: String,
+    backupStatus: String,
+    navigationStatus: String
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = LumiereColors.Surface)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(LumiereSpacing.md)
+        ) {
+            StatusLine(title = "Biometria", status = biometricStatus)
+            StatusDivider()
+            StatusLine(title = "Backup", status = backupStatus)
+            StatusDivider()
+            StatusLine(title = "Navegação", status = navigationStatus)
+        }
+    }
+}
+
+@Composable
+private fun StatusLine(title: String, status: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
-            text = label,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = LumiereColors.Gold
+        )
+        Text(
+            text = status,
+            style = MaterialTheme.typography.bodySmall,
+            color = LumiereColors.MutedIvory
         )
     }
 }
 
 @Composable
-private fun StatusCard(title: String, status: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = LumiereColors.Surface)
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                color = LumiereColors.Gold
-            )
-            Text(
-                text = status,
-                style = MaterialTheme.typography.bodySmall,
-                color = LumiereColors.MutedIvory
-            )
-        }
-    }
+private fun StatusDivider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(LumiereColors.Border)
+    )
 }
