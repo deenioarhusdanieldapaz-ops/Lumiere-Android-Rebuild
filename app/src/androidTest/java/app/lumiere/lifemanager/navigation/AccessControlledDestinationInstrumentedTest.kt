@@ -5,9 +5,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -46,7 +47,7 @@ class AccessControlledDestinationInstrumentedTest {
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(PROTECTED_CONTENT).assertDoesNotExist()
+        composeRule.onAllNodesWithText(PROTECTED_CONTENT).assertCountEquals(0)
         composeRule.runOnIdle { assertEquals(1, provider.requests.size) }
 
         provider.requests.single().complete(allowedContext())
