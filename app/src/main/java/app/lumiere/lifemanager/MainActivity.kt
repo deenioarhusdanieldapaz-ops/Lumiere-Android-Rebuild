@@ -154,57 +154,37 @@ class MainActivity : ComponentActivity() {
                                 accessGate = navigationRuntime.accessGate,
                                 restorationReady = restorationTargetRoute.value == HOME_ROUTE
                             ) {
-                                Column(
-                                    modifier = Modifier.fillMaxSize().padding(24.dp),
-                                    verticalArrangement = Arrangement.Center,
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text("Lumière Life Manager")
-                                    Button(
-                                        onClick = {
-                                            submitNavigation(
-                                                navigationCoordinator,
-                                                UNIVERSAL_FORM_PREVIEW_ROUTE,
-                                                "open-public-form-preview"
-                                            )
-                                        },
-                                        modifier = Modifier.padding(top = 24.dp)
-                                    ) {
-                                        Text("Pré-visualizar Formulário Universal")
-                                    }
-                                    Button(
-                                        onClick = ::startBiometricCheck,
-                                        modifier = Modifier.padding(top = 24.dp)
-                                    ) {
-                                        Text("Testar proteção biométrica")
-                                    }
-                                    Text(biometricStatus.value, modifier = Modifier.padding(top = 20.dp))
-                                    Text(navigationStatus.value, modifier = Modifier.padding(top = 12.dp))
-                                    Button(
-                                        onClick = {
-                                            backupStatus.value = "A criar e validar o backup..."
-                                            scope.launch {
-                                                try {
-                                                    val app = application as LumiereApplication
-                                                    val result = app.databaseBackupManager.createBackup()
-                                                    backupStatus.value =
-                                                        "Backup criado e validado.\n" +
-                                                            "Ficheiro: ${result.file.name}\n" +
-                                                            "Tamanho: ${result.sizeBytes} bytes\n" +
-                                                            "SHA-256: ${result.sha256}"
-                                                } catch (error: Exception) {
-                                                    backupStatus.value =
-                                                        "Falha no backup: " +
-                                                            (error.message ?: "erro desconhecido")
-                                                }
+                                LumiereDashboardScreen(
+                                    biometricStatus = biometricStatus.value,
+                                    backupStatus = backupStatus.value,
+                                    navigationStatus = navigationStatus.value,
+                                    onOpenFormsPreview = {
+                                        submitNavigation(
+                                            navigationCoordinator,
+                                            UNIVERSAL_FORM_PREVIEW_ROUTE,
+                                            "open-public-form-preview"
+                                        )
+                                    },
+                                    onStartBiometricCheck = ::startBiometricCheck,
+                                    onCreateBackup = {
+                                        backupStatus.value = "A criar e validar o backup..."
+                                        scope.launch {
+                                            try {
+                                                val app = application as LumiereApplication
+                                                val result = app.databaseBackupManager.createBackup()
+                                                backupStatus.value =
+                                                    "Backup criado e validado.\\n" +
+                                                        "Ficheiro: ${result.file.name}\\n" +
+                                                        "Tamanho: ${result.sizeBytes} bytes\\n" +
+                                                        "SHA-256: ${result.sha256}"
+                                            } catch (error: Exception) {
+                                                backupStatus.value =
+                                                    "Falha no backup: " +
+                                                        (error.message ?: "erro desconhecido")
                                             }
-                                        },
-                                        modifier = Modifier.padding(top = 24.dp)
-                                    ) {
-                                        Text("Criar backup de teste")
+                                        }
                                     }
-                                    Text(backupStatus.value, modifier = Modifier.padding(top = 16.dp))
-                                }
+                                )
                             }
                         }
                         composable(UNIVERSAL_FORM_PREVIEW_ROUTE) {
