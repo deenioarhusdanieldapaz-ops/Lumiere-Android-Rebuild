@@ -1,8 +1,6 @@
 package app.lumiere.lifemanager.dashboard.ui
 
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertDoesNotExist
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -32,18 +30,18 @@ class LumiereDashboardScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("O teu dia").assertExists()
-        composeRule.onNodeWithText("Resumo principal").assertExists()
-        composeRule.onNodeWithText("A tua atenção").assertExists()
-        composeRule.onNodeWithText("Compromissos próximos").assertExists()
-        composeRule.onNodeWithText("Tarefas").assertExists()
-        composeRule.onNodeWithText("Projetos e objetivos").assertExists()
-        composeRule.onNodeWithText("Hábitos e continuidade").assertExists()
-        composeRule.onNodeWithText("Insights e recomendações").assertExists()
+        composeRule.onAllNodesWithText("O teu dia").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Resumo principal").assertCountEquals(1)
+        composeRule.onAllNodesWithText("A tua atenção").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Compromissos próximos").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Tarefas").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Projetos e objetivos").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Hábitos e continuidade").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Insights e recomendações").assertCountEquals(1)
         composeRule.onAllNodesWithText("Fonte não integrada").assertCountEquals(7)
-        composeRule.onNodeWithText("75%").assertDoesNotExist()
-        composeRule.onNodeWithText("Reunião de equipa").assertDoesNotExist()
-        composeRule.onNodeWithText("Favoritos").assertDoesNotExist()
+        composeRule.onAllNodesWithText("75%").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Reunião de equipa").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Favoritos").assertCountEquals(0)
     }
 
     @Test
