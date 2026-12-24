@@ -1,5 +1,6 @@
 package app.lumiere.lifemanager.dashboard.ui
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.junit4.createComposeRule
